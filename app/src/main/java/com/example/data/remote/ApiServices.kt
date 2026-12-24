@@ -238,6 +238,8 @@ interface YouTubeDataApiService {
         @Query("part") part: String = "snippet",
         @Query("type") type: String = "video",
         @Query("videoCategoryId") categoryId: String = "10",
+        @Query("videoEmbeddable") videoEmbeddable: String = "true",
+        @Query("videoSyndicated") videoSyndicated: String = "true",
         @Query("maxResults") maxResults: Int = 12,
         @Query("q") query: String,
         @Query("key") apiKey: String

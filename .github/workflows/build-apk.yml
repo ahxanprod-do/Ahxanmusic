@@ -90,10 +90,26 @@ jobs:
           echo "=== Signing Certificate Fingerprints (for Firebase Console) ==="
           keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android | grep -E "SHA1:|SHA256:" || true
 
-      - name: Ensure .env exists
+      - name: Ensure .env exists (with GitHub Secrets injected)
+        env:
+          YOUTUBE_DATA_API_KEY: ${{ secrets.YOUTUBE_DATA_API_KEY }}
+          CLOUDINARY_CLOUD_NAME: ${{ secrets.CLOUDINARY_CLOUD_NAME }}
+          CLOUDINARY_UPLOAD_PRESET: ${{ secrets.CLOUDINARY_UPLOAD_PRESET }}
         run: |
           if [ ! -f ".env" ] && [ -f ".env.example" ]; then
             cp .env.example .env
+          fi
+          if [ -n "$YOUTUBE_DATA_API_KEY" ]; then
+            sed -i "s|^YOUTUBE_DATA_API_KEY=.*|YOUTUBE_DATA_API_KEY=$YOUTUBE_DATA_API_KEY|" .env
+            echo "Injected YOUTUBE_DATA_API_KEY from GitHub Secret."
+          else
+            echo "::warning::YOUTUBE_DATA_API_KEY secret is not set on GitHub (AI Studio Secrets are NOT pushed to GitHub)."
+          fi
+          if [ -n "$CLOUDINARY_CLOUD_NAME" ]; then
+            sed -i "s|^CLOUDINARY_CLOUD_NAME=.*|CLOUDINARY_CLOUD_NAME=$CLOUDINARY_CLOUD_NAME|" .env
+          fi
+          if [ -n "$CLOUDINARY_UPLOAD_PRESET" ]; then
+            sed -i "s|^CLOUDINARY_UPLOAD_PRESET=.*|CLOUDINARY_UPLOAD_PRESET=$CLOUDINARY_UPLOAD_PRESET|" .env
           fi
 
       - name: Setup Gradle

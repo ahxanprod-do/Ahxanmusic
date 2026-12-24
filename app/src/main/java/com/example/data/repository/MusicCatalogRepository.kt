@@ -44,6 +44,34 @@ class MusicCatalogRepository {
             BuildConfig.YOUTUBE_DATA_API_KEY.trim().takeUnless { it.startsWith("MY_") }.orEmpty()
         } catch (_: Exception) { "" }
 
+    val hasYouTubeApiKey: Boolean
+        get() = youtubeKey.isNotBlank()
+
+    suspend fun resolveYouTubeVideoId(title: String, artist: String): String? =
+        resolveYouTubeVideoIds(title, artist).firstOrNull()
+
+    suspend fun resolveYouTubeVideoIds(title: String, artist: String): List<String> = withContext(Dispatchers.IO) {
+        val key = youtubeKey
+        if (key.isBlank()) return@withContext emptyList()
+        val cacheKey = "${title.trim().lowercase()}|${artist.trim().lowercase()}"
+        videoIdCache[cacheKey]?.let { return@withContext it }
+        val resolved = runCatching {
+            youtube.searchMusicVideos(
+                maxResults = 4,
+                query = "$title $artist official audio",
+                apiKey = key
+            ).items.mapNotNull { it.id?.videoId?.trim()?.takeIf { id -> id.isNotBlank() } }.distinct()
+        }.getOrDefault(emptyList())
+        if (resolved.isNotEmpty()) {
+            videoIdCache[cacheKey] = resolved
+        }
+        resolved
+    }
+
+    companion object {
+        private val videoIdCache = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
+    }
+
     suspend fun loadHomeFeed(country: String = "IN", mood: String = "All"): HomeFeedData =
         withContext(Dispatchers.IO) {
             coroutineScope {
