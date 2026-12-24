@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material3.AlertDialog
@@ -247,7 +248,8 @@ fun TrackOptionsSheet(
     onAddToQueue: () -> Unit,
     onDownload: () -> Unit,
     onOpenAlbum: () -> Unit,
-    onOpenEqualizer: () -> Unit
+    onOpenEqualizer: () -> Unit,
+    onOpenYouTube: () -> Unit = {}
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -273,7 +275,8 @@ fun TrackOptionsSheet(
             SheetOptionRow(Icons.Rounded.PlaylistAdd, label = "Add to playlist", onClick = { onDismiss(); onAddToPlaylist() })
             SheetOptionRow(Icons.Rounded.QueueMusic, label = "Add to queue", onClick = { onAddToQueue(); onDismiss() })
             if (!track.isLive) {
-                SheetOptionRow(Icons.Rounded.Download, label = "Download offline preview", onClick = { onDownload(); onDismiss() })
+                SheetOptionRow(Icons.Rounded.Download, label = if (track.isFullLength) "Download full song (offline)" else "Download offline preview", onClick = { onDownload(); onDismiss() })
+                SheetOptionRow(Icons.Rounded.PlayArrow, tint = AhxanRed, label = "Watch Full on YouTube (Embed)", onClick = { onDismiss(); onOpenYouTube() })
             }
             if (track.albumId.isNotBlank()) {
                 SheetOptionRow(Icons.Rounded.Album, label = "Go to album", onClick = { onDismiss(); onOpenAlbum() })

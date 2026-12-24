@@ -85,6 +85,7 @@ fun HomeScreen(
     onTrackMenu: (Track) -> Unit,
     onOpenAlbum: (AlbumItem) -> Unit,
     onOpenEditorial: (EditorialCard) -> Unit,
+    onOpenYouTubeEmbed: (title: String, artist: String, videoId: String?) -> Unit = { _, _, _ -> },
     contentBottomPadding: androidx.compose.ui.unit.Dp
 ) {
     val context = LocalContext.current
@@ -315,7 +316,10 @@ fun HomeScreen(
                         MusicVideoCard(
                             video = video,
                             onClick = {
-                                if (video.previewUrl.startsWith("https://")) {
+                                val ytId = video.id.takeIf { it.startsWith("yt_") }?.removePrefix("yt_")
+                                if (ytId != null) {
+                                    onOpenYouTubeEmbed(video.title, video.artist, ytId)
+                                } else if (video.previewUrl.startsWith("https://")) {
                                     onPlayTrack(
                                         Track(
                                             id = video.id,
@@ -329,10 +333,8 @@ fun HomeScreen(
                                         ),
                                         feed.trendingSongs
                                     )
-                                } else if (video.externalUrl.isNotBlank()) {
-                                    runCatching {
-                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(video.externalUrl)))
-                                    }
+                                } else {
+                                    onOpenYouTubeEmbed(video.title, video.artist, null)
                                 }
                             }
                         )

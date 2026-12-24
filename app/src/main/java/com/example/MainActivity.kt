@@ -57,6 +57,8 @@ import com.example.ui.components.FloatingGlassBottomBar
 import com.example.ui.components.FloatingMiniPlayer
 import com.example.ui.components.QueueBottomSheet
 import com.example.ui.components.TrackOptionsSheet
+import com.example.ui.components.YouTubeEmbedOverlay
+import com.example.ui.components.YouTubeEmbedRequest
 import com.example.ui.screens.AlbumScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.HomeScreen
@@ -206,6 +208,12 @@ private fun AuthenticatedAhxanApp(
     var menuTrack by remember { mutableStateOf<Track?>(null) }
     var addToPlaylistTrack by remember { mutableStateOf<Track?>(null) }
     var showQueueSheet by remember { mutableStateOf(false) }
+    var youtubeEmbed by remember { mutableStateOf<YouTubeEmbedRequest?>(null) }
+
+    val openYouTube: (String, String, String?) -> Unit = { title, artist, videoId ->
+        viewModel.playerController.pause()
+        youtubeEmbed = YouTubeEmbedRequest(title = title, artist = artist, videoId = videoId)
+    }
 
     LaunchedEffect(statusMessage) {
         statusMessage?.let {
@@ -378,6 +386,7 @@ private fun AuthenticatedAhxanApp(
                             onTrackMenu = { menuTrack = it },
                             onOpenAlbum = viewModel::openAlbum,
                             onOpenEditorial = viewModel::openEditorial,
+                            onOpenYouTubeEmbed = openYouTube,
                             contentBottomPadding = contentBottomPadding
                         )
                     }
@@ -430,6 +439,7 @@ private fun AuthenticatedAhxanApp(
                             onTrackMenu = { menuTrack = it },
                             onOpenAlbum = viewModel::openAlbum,
                             onOpenArtist = viewModel::openArtist,
+                            onOpenYouTubeEmbed = openYouTube,
                             contentBottomPadding = contentBottomPadding
                         )
                     }
@@ -500,6 +510,10 @@ private fun AuthenticatedAhxanApp(
                             viewModel.updateSettings { s ->
                                 s.copy(lyricsOffsetMs = (s.lyricsOffsetMs + delta).coerceIn(-5000L, 5000L))
                             }
+                        },
+                        onOpenYouTubeEmbed = { t ->
+                            val ytId = t.id.takeIf { it.startsWith("yt_") }?.removePrefix("yt_")
+                            openYouTube(t.title, t.artist, ytId)
                         }
                     )
                 }
@@ -512,6 +526,14 @@ private fun AuthenticatedAhxanApp(
                     .navigationBarsPadding()
                     .padding(bottom = if (showNowPlaying) 24.dp else 148.dp)
             )
+
+            // Visible Official YouTube Embed Overlay (pauses cleanly in background per YouTube ToS)
+            youtubeEmbed?.let { req ->
+                YouTubeEmbedOverlay(
+                    request = req,
+                    onDismiss = { youtubeEmbed = null }
+                )
+            }
         }
 
         // Dialogs & Bottom Sheets
@@ -567,6 +589,10 @@ private fun AuthenticatedAhxanApp(
                 onOpenEqualizer = {
                     viewModel.setNowPlayingVisible(false)
                     viewModel.openSettings()
+                },
+                onOpenYouTube = {
+                    val ytId = track.id.takeIf { it.startsWith("yt_") }?.removePrefix("yt_")
+                    openYouTube(track.title, track.artist, ytId)
                 }
             )
         }

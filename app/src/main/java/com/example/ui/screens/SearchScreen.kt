@@ -102,6 +102,7 @@ fun SearchScreen(
     onTrackMenu: (Track) -> Unit,
     onOpenAlbum: (AlbumItem) -> Unit,
     onOpenArtist: (ArtistItem) -> Unit,
+    onOpenYouTubeEmbed: (title: String, artist: String, videoId: String?) -> Unit = { _, _, _ -> },
     contentBottomPadding: Dp
 ) {
     val context = LocalContext.current
@@ -289,7 +290,10 @@ fun SearchScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
-                                    if (video.previewUrl.startsWith("https://")) {
+                                    val ytId = video.id.takeIf { it.startsWith("yt_") }?.removePrefix("yt_")
+                                    if (ytId != null) {
+                                        onOpenYouTubeEmbed(video.title, video.artist, ytId)
+                                    } else if (video.previewUrl.startsWith("https://")) {
                                         onPlayTrack(
                                             Track(
                                                 id = video.id,
@@ -303,8 +307,8 @@ fun SearchScreen(
                                             ),
                                             emptyList()
                                         )
-                                    } else if (video.externalUrl.startsWith("https://")) {
-                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(video.externalUrl)))
+                                    } else {
+                                        onOpenYouTubeEmbed(video.title, video.artist, null)
                                     }
                                 }
                                 .padding(vertical = 6.dp),

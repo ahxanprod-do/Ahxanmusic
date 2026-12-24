@@ -115,7 +115,8 @@ fun NowPlayingScreen(
     onOpenQueue: () -> Unit,
     onOpenEqualizer: () -> Unit,
     onOpenMix: () -> Unit,
-    onAdjustLyricsOffset: (Long) -> Unit
+    onAdjustLyricsOffset: (Long) -> Unit,
+    onOpenYouTubeEmbed: (Track) -> Unit = {}
 ) {
     BackHandler(onBack = onDismiss)
     val track = playerState.currentTrack ?: return
@@ -332,19 +333,14 @@ fun NowPlayingScreen(
             if (!track.isFullLength && !track.isLive && track.localFilePath.isBlank()) {
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "30s label preview • Tap to open full song",
+                    text = "30s label preview • Watch full in YouTube Embed",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFF04101A),
                     modifier = Modifier
                         .clip(CircleShape)
                         .background(AhxanCyan)
-                        .clickable {
-                            val searchUrl = "https://music.youtube.com/search?q=" +
-                                Uri.encode("${track.title} ${track.artist}")
-                            val target = track.externalUrl.takeIf { it.startsWith("https://") } ?: searchUrl
-                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target))) }
-                        }
+                        .clickable { onOpenYouTubeEmbed(track) }
                         .padding(horizontal = 14.dp, vertical = 5.dp)
                 )
             }
