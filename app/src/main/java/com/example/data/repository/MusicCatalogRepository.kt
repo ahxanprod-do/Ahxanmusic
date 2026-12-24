@@ -1,0 +1,439 @@
+package com.example.data.repository
+
+import com.example.BuildConfig
+import com.example.R
+import com.example.data.model.AlbumItem
+import com.example.data.model.ArtistItem
+import com.example.data.model.EditorialCard
+import com.example.data.model.MusicSource
+import com.example.data.model.MusicVideoItem
+import com.example.data.model.SearchResults
+import com.example.data.model.Track
+import com.example.data.remote.DeezerAlbumDto
+import com.example.data.remote.DeezerArtistDto
+import com.example.data.remote.DeezerTrackDto
+import com.example.data.remote.ITunesItem
+import com.example.data.remote.NetworkModule
+import com.example.data.remote.RadioStationDto
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
+
+data class HomeFeedData(
+    val musicVideos: List<MusicVideoItem> = emptyList(),
+    val editorialPlaylists: List<EditorialCard> = emptyList(),
+    val liveStations: List<Track> = emptyList(),
+    val trendingSongs: List<Track> = emptyList(),
+    val newReleases: List<Track> = emptyList(),
+    val popularAlbums: List<AlbumItem> = emptyList(),
+    val topArtists: List<ArtistItem> = emptyList()
+)
+
+class MusicCatalogRepository {
+    private val iTunes = NetworkModule.iTunesApi
+    private val deezer = NetworkModule.deezerApi
+    private val radio = NetworkModule.radioApi
+    private val youtube = NetworkModule.youtubeApi
+
+    private val youtubeKey: String
+        get() = try {
+            BuildConfig.YOUTUBE_DATA_API_KEY.trim().takeUnless { it.startsWith("MY_") }.orEmpty()
+        } catch (_: Exception) { "" }
+
+    suspend fun loadHomeFeed(country: String = "IN", mood: String = "All"): HomeFeedData =
+        withContext(Dispatchers.IO) {
+            coroutineScope {
+                val moodQuery = when (mood) {
+                    "Romantic" -> "Arijit Singh romantic bollywood"
+                    "Sufi" -> "Ishq Sufiyana qawwali sufi"
+                    "Punjabi" -> "Sidhu Moose Wala Diljit Dosanjh punjabi"
+                    "Chill" -> "hindi lofi chill acoustic"
+                    "Workout" -> "punjabi gym workout hip hop"
+                    "Party" -> "bollywood dance party hits"
+                    "Focus" -> "instrumental ambient focus piano"
+                    else -> "Bollywood Hindi Punjabi hits"
+                }
+
+                val videosDef = async { fetchMusicVideos(moodQuery, country) }
+                val trendingDef = async { fetchTrendingTracks(moodQuery, country) }
+                val releasesDef = async { fetchNewReleases(mood, country) }
+                val albumsDef = async { fetchPopularAlbums(moodQuery, country) }
+                val stationsDef = async { fetchLiveRadioStations(mood) }
+                val artistsDef = async { fetchTopArtists(mood) }
+
+                val editorial = listOf(
+                    EditorialCard(
+                        id = "ed_romantic",
+                        title = "Bollywood Romantic Moments",
+                        subtitle = "Arijit Singh, Pritam, Amitabh Bhattacharya",
+                        query = "Arijit Singh romantic bollywood",
+                        localDrawableRes = R.drawable.img_playlist_romantic_1798102875469,
+                        categoryTag = "Romantic"
+                    ),
+                    EditorialCard(
+                        id = "ed_sufi",
+                        title = "Ishq Sufiyana",
+                        subtitle = "Kamal Khan, Rahat Fateh Ali, Pritam",
+                        query = "Ishq Sufiyana Rahat Fateh Ali Khan",
+                        localDrawableRes = R.drawable.img_playlist_sufiyana_1798102876174,
+                        categoryTag = "Sufi"
+                    ),
+                    EditorialCard(
+                        id = "ed_uncut",
+                        title = "Uncut Punjabi",
+                        subtitle = "Sidhu Moose Wala, Karan Aujla, DIVINE",
+                        query = "Sidhu Moose Wala Karan Aujla",
+                        categoryTag = "Punjabi"
+                    ),
+                    EditorialCard(
+                        id = "ed_global",
+                        title = "Global Liquid Hits",
+                        subtitle = "The Weeknd, Dua Lipa, Travis Scott",
+                        query = "The Weeknd global pop hits",
+                        categoryTag = "English"
+                    )
+                )
+
+                val trending = trendingDef.await()
+                val enrichedEditorial = editorial.mapIndexed { idx, card ->
+                    if (card.localDrawableRes != null) card
+                    else card.copy(artworkUrl = trending.getOrNull(idx + 2)?.artworkUrl.orEmpty())
+                }
+
+                HomeFeedData(
+                    musicVideos = videosDef.await(),
+                    editorialPlaylists = enrichedEditorial,
+                    liveStations = stationsDef.await(),
+                    trendingSongs = trending,
+                    newReleases = releasesDef.await(),
+                    popularAlbums = albumsDef.await(),
+                    topArtists = artistsDef.await()
+                )
+            }
+        }
+
+    suspend fun searchAll(query: String, country: String = "IN"): SearchResults =
+        withContext(Dispatchers.IO) {
+            if (query.isBlank()) return@withContext SearchResults()
+            coroutineScope {
+                val iTunesSongsDef = async {
+                    runCatching { iTunes.search(term = query, entity = "song", country = country, limit = 25).results.mapNotNull { it.toTrack() } }
+                        .getOrDefault(emptyList())
+                }
+                val deezerTracksDef = async {
+                    runCatching { deezer.searchTracks(query = query, limit = 20).data.mapNotNull { it.toTrack() } }
+                        .getOrDefault(emptyList())
+                }
+                val albumsDef = async {
+                    val dz = runCatching { deezer.searchAlbums(query = query, limit = 12).data.map { it.toAlbumItem() } }
+                        .getOrDefault(emptyList())
+                    val it = runCatching { iTunes.search(term = query, entity = "album", country = country, limit = 12).results.mapNotNull { dto -> dto.toAlbumItem() } }
+                        .getOrDefault(emptyList())
+                    (it + dz).distinctBy { "${it.title.lowercase()}|${it.artist.lowercase()}" }
+                }
+                val artistsDef = async {
+                    runCatching { deezer.searchArtists(query = query, limit = 12).data.map { it.toArtistItem() } }
+                        .getOrDefault(emptyList())
+                }
+                val videosDef = async { fetchMusicVideos(query, country) }
+                val stationsDef = async {
+                    runCatching { radio.searchStations(tag = query.lowercase().substringBefore(" "), limit = 10).mapNotNull { it.toTrack() } }
+                        .getOrDefault(emptyList())
+                }
+
+                val mergedTracks = (iTunesSongsDef.await() + deezerTracksDef.await())
+                    .distinctBy { "${it.title.lowercase()}|${it.artist.substringBefore(',').lowercase()}" }
+
+                SearchResults(
+                    tracks = mergedTracks,
+                    albums = albumsDef.await(),
+                    artists = artistsDef.await(),
+                    videos = videosDef.await(),
+                    stations = stationsDef.await()
+                )
+            }
+        }
+
+    suspend fun fetchTracksByQuery(query: String, country: String = "IN", limit: Int = 25): List<Track> =
+        withContext(Dispatchers.IO) {
+            val fromITunes = runCatching {
+                iTunes.search(term = query, entity = "song", country = country, limit = limit).results.mapNotNull { it.toTrack() }
+            }.getOrDefault(emptyList())
+            val fromDeezer = runCatching {
+                deezer.searchTracks(query = query, limit = limit).data.mapNotNull { it.toTrack() }
+            }.getOrDefault(emptyList())
+            (fromITunes + fromDeezer)
+                .distinctBy { "${it.title.lowercase()}|${it.artist.substringBefore(',').lowercase()}" }
+        }
+
+    suspend fun fetchAlbumDetail(album: AlbumItem): AlbumItem = withContext(Dispatchers.IO) {
+        if (album.source == MusicSource.DEEZER) {
+            val detail = runCatching { deezer.getAlbum(album.id.removePrefix("dz_alb_")) }.getOrNull()
+            if (detail != null) {
+                val tracks = detail.tracks?.data.orEmpty().mapIndexedNotNull { idx, dto ->
+                    dto.toTrack(fallbackAlbum = detail.title, fallbackArt = detail.cover_xl ?: detail.cover_big ?: album.artworkUrl, fallbackNum = idx + 1)
+                }
+                return@withContext album.copy(
+                    artworkUrl = detail.cover_xl ?: detail.cover_big ?: album.artworkUrl,
+                    releaseYear = detail.release_date?.take(4).orEmpty().ifBlank { album.releaseYear },
+                    trackCount = tracks.size,
+                    description = "${detail.title} by ${detail.artist?.name ?: album.artist}. Stream tracks with real-time LRCLIB synchronized lyrics and high-resolution studio artwork.",
+                    tracks = tracks
+                )
+            }
+        } else {
+            val lookupId = album.id.removePrefix("it_alb_")
+            val resp = runCatching { iTunes.lookupAlbumTracks(lookupId) }.getOrNull()
+            val results = resp?.results.orEmpty()
+            val header = results.firstOrNull { it.wrapperType == "collection" }
+            val tracks = results.filter { it.wrapperType == "track" }.mapNotNull { it.toTrack() }
+            if (tracks.isNotEmpty()) {
+                return@withContext album.copy(
+                    artworkUrl = upgradeArtwork(header?.artworkUrl100) ?: album.artworkUrl,
+                    releaseYear = header?.releaseDate?.take(4).orEmpty().ifBlank { album.releaseYear },
+                    genre = header?.primaryGenreName.orEmpty().ifBlank { album.genre },
+                    trackCount = tracks.size,
+                    description = header?.description
+                        ?: "${album.title} is a ${header?.primaryGenreName ?: "featured"} release by ${album.artist}, featuring ${tracks.size} tracks available for instant preview and lyrics sync.",
+                    tracks = tracks
+                )
+            }
+        }
+        // Fallback: search tracks by album title & artist
+        val fallbackTracks = fetchTracksByQuery("${album.title} ${album.artist}", limit = 20)
+        album.copy(
+            tracks = fallbackTracks,
+            trackCount = fallbackTracks.size,
+            description = album.description.ifBlank { "${album.title} by ${album.artist}." }
+        )
+    }
+
+    suspend fun fetchArtistTopTracks(artist: ArtistItem): List<Track> = withContext(Dispatchers.IO) {
+        if (artist.source == MusicSource.DEEZER) {
+            val id = artist.id.removePrefix("dz_art_")
+            val top = runCatching { deezer.getArtistTopTracks(id, limit = 25).data.mapNotNull { it.toTrack() } }
+                .getOrDefault(emptyList())
+            if (top.isNotEmpty()) return@withContext top
+        }
+        fetchTracksByQuery(artist.name, limit = 25)
+    }
+
+    suspend fun fetchMixes(favoriteArtists: List<String>, country: String = "IN"): Map<String, List<Track>> =
+        withContext(Dispatchers.IO) {
+            coroutineScope {
+                val personalQuery = favoriteArtists.take(2).joinToString(" ").ifBlank { "Arijit Singh Pritam" }
+                val personalDef = async { fetchTracksByQuery(personalQuery, country, 14) }
+                val sufiDef = async { fetchTracksByQuery("Sufi Qawwali Rahat Nusrat", country, 12) }
+                val punjabiDef = async { fetchTracksByQuery("Sidhu Moose Wala Diljit Karan Aujla", country, 12) }
+                val globalDef = async { fetchTracksByQuery("The Weeknd Billie Eilish Dua Lipa", country, 12) }
+                val chillDef = async { fetchTracksByQuery("hindi lofi chill acoustic", country, 12) }
+
+                linkedMapOf(
+                    "Made For You" to personalDef.await(),
+                    "Ishq & Sufi Flow" to sufiDef.await(),
+                    "Punjabi Heavyweights" to punjabiDef.await(),
+                    "Global Late Night" to globalDef.await(),
+                    "Lo-Fi & Chill" to chillDef.await()
+                )
+            }
+        }
+
+    private suspend fun fetchMusicVideos(query: String, country: String): List<MusicVideoItem> {
+        if (youtubeKey.isNotBlank()) {
+            val yt = runCatching {
+                youtube.searchMusicVideos(query = "$query official music video", apiKey = youtubeKey)
+            }.getOrNull()?.items.orEmpty().mapNotNull { item ->
+                val vid = item.id?.videoId ?: return@mapNotNull null
+                val snippet = item.snippet ?: return@mapNotNull null
+                MusicVideoItem(
+                    id = "yt_$vid",
+                    title = snippet.title.orEmpty(),
+                    artist = snippet.channelTitle.orEmpty(),
+                    thumbnailUrl = snippet.thumbnails?.high?.url ?: snippet.thumbnails?.medium?.url.orEmpty(),
+                    subtitle = "${snippet.channelTitle.orEmpty()} • YouTube",
+                    externalUrl = "https://www.youtube.com/watch?v=$vid",
+                    source = MusicSource.YOUTUBE
+                )
+            }
+            if (yt.isNotEmpty()) return yt
+        }
+
+        // Legal zero-auth fallback: iTunes Music Videos API
+        return runCatching {
+            iTunes.searchVideos(term = query, country = country, limit = 12).results.mapNotNull { item ->
+                val id = item.trackId ?: return@mapNotNull null
+                val title = item.trackName ?: return@mapNotNull null
+                MusicVideoItem(
+                    id = "it_vid_$id",
+                    title = title,
+                    artist = item.artistName.orEmpty(),
+                    thumbnailUrl = upgradeArtwork(item.artworkUrl100) ?: item.artworkUrl100.orEmpty(),
+                    subtitle = "${item.artistName.orEmpty()} • Music Video",
+                    previewUrl = item.previewUrl.orEmpty(),
+                    externalUrl = item.trackViewUrl.orEmpty(),
+                    durationSec = ((item.trackTimeMillis ?: 0L) / 1000L).toInt(),
+                    source = MusicSource.ITUNES
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private suspend fun fetchTrendingTracks(query: String, country: String): List<Track> = coroutineScope {
+        val itDef = async {
+            runCatching { iTunes.search(term = query, entity = "song", country = country, limit = 20).results.mapNotNull { it.toTrack() } }
+                .getOrDefault(emptyList())
+        }
+        val dzDef = async {
+            runCatching { deezer.getCharts(limit = 15).tracks?.data.orEmpty().mapNotNull { it.toTrack() } }
+                .getOrDefault(emptyList())
+        }
+        (itDef.await() + dzDef.await()).distinctBy { "${it.title.lowercase()}|${it.artist.substringBefore(',').lowercase()}" }
+    }
+
+    private suspend fun fetchNewReleases(mood: String, country: String): List<Track> {
+        val q = if (mood == "All") "2025 2026 Bollywood Punjabi new songs" else "$mood new music"
+        return runCatching {
+            iTunes.search(term = q, entity = "song", country = country, limit = 18).results.mapNotNull { it.toTrack() }
+        }.getOrDefault(emptyList())
+    }
+
+    private suspend fun fetchPopularAlbums(query: String, country: String): List<AlbumItem> {
+        val it = runCatching {
+            iTunes.search(term = query, entity = "album", country = country, limit = 15).results.mapNotNull { it.toAlbumItem() }
+        }.getOrDefault(emptyList())
+        val dz = runCatching {
+            deezer.getCharts(limit = 12).albums?.data.orEmpty().map { it.toAlbumItem() }
+        }.getOrDefault(emptyList())
+        return (it + dz).distinctBy { "${it.title.lowercase()}|${it.artist.lowercase()}" }
+    }
+
+    private suspend fun fetchTopArtists(mood: String): List<ArtistItem> {
+        val q = when (mood) {
+            "Sufi" -> "Rahat Fateh Ali Khan"
+            "Punjabi" -> "Sidhu Moose Wala"
+            else -> "Arijit Singh"
+        }
+        val chart = runCatching { deezer.getCharts(limit = 12).artists?.data.orEmpty().map { it.toArtistItem() } }
+            .getOrDefault(emptyList())
+        val searched = runCatching { deezer.searchArtists(query = q, limit = 6).data.map { it.toArtistItem() } }
+            .getOrDefault(emptyList())
+        return (searched + chart).distinctBy { it.name.lowercase() }
+    }
+
+    private suspend fun fetchLiveRadioStations(mood: String): List<Track> {
+        val tag = when (mood) {
+            "Sufi" -> "sufi"
+            "Punjabi" -> "punjabi"
+            "Chill" -> "lofi"
+            "Focus" -> "ambient"
+            "Romantic" -> "love"
+            else -> "bollywood"
+        }
+        val primary = runCatching {
+            radio.searchStations(tag = tag, limit = 18).mapNotNull { it.toTrack() }
+        }.getOrDefault(emptyList())
+        if (primary.isNotEmpty()) return primary
+        return runCatching {
+            radio.searchStations(tag = "hindi", limit = 15).mapNotNull { it.toTrack() }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun upgradeArtwork(url: String?): String? =
+        url?.replace("100x100bb", "600x600bb")?.replace("60x60bb", "600x600bb")
+
+    private fun ITunesItem.toTrack(): Track? {
+        val tid = trackId ?: return null
+        val name = trackName ?: return null
+        val preview = previewUrl ?: return null
+        if (!preview.startsWith("https://")) return null
+        return Track(
+            id = "it_$tid",
+            title = name,
+            artist = artistName.orEmpty().ifBlank { "Unknown Artist" },
+            album = collectionName.orEmpty(),
+            albumId = collectionId?.let { "it_alb_$it" }.orEmpty(),
+            artworkUrl = upgradeArtwork(artworkUrl100) ?: artworkUrl100.orEmpty(),
+            previewUrl = preview,
+            durationSec = ((trackTimeMillis ?: 30_000L) / 1000L).toInt().coerceAtLeast(1),
+            source = MusicSource.ITUNES,
+            releaseYear = releaseDate?.take(4).orEmpty(),
+            trackNumber = trackNumber ?: 0,
+            genre = primaryGenreName.orEmpty(),
+            externalUrl = trackViewUrl.orEmpty()
+        )
+    }
+
+    private fun ITunesItem.toAlbumItem(): AlbumItem? {
+        val cid = collectionId ?: return null
+        val name = collectionName ?: return null
+        return AlbumItem(
+            id = "it_alb_$cid",
+            title = name,
+            artist = artistName.orEmpty().ifBlank { "Unknown Artist" },
+            artworkUrl = upgradeArtwork(artworkUrl100) ?: artworkUrl100.orEmpty(),
+            releaseYear = releaseDate?.take(4).orEmpty(),
+            trackCount = trackCount ?: 0,
+            genre = primaryGenreName.orEmpty(),
+            source = MusicSource.ITUNES
+        )
+    }
+
+    private fun DeezerTrackDto.toTrack(
+        fallbackAlbum: String = "",
+        fallbackArt: String = "",
+        fallbackNum: Int = 0
+    ): Track? {
+        val prev = preview ?: return null
+        if (prev.isBlank() || !prev.startsWith("https://")) return null
+        val art = album?.cover_xl ?: album?.cover_big ?: album?.cover_medium ?: fallbackArt
+        return Track(
+            id = "dz_$id",
+            title = title,
+            artist = artist?.name.orEmpty().ifBlank { "Unknown Artist" },
+            album = album?.title.orEmpty().ifBlank { fallbackAlbum },
+            albumId = album?.id?.let { "dz_alb_$it" }.orEmpty(),
+            artworkUrl = art,
+            previewUrl = prev,
+            durationSec = duration.coerceAtLeast(30),
+            source = MusicSource.DEEZER,
+            trackNumber = fallbackNum,
+            externalUrl = link.orEmpty()
+        )
+    }
+
+    private fun DeezerAlbumDto.toAlbumItem(): AlbumItem = AlbumItem(
+        id = "dz_alb_$id",
+        title = title,
+        artist = artist?.name.orEmpty().ifBlank { "Unknown Artist" },
+        artworkUrl = cover_xl ?: cover_big ?: cover_medium.orEmpty(),
+        releaseYear = release_date?.take(4).orEmpty(),
+        trackCount = nb_tracks ?: 0,
+        source = MusicSource.DEEZER
+    )
+
+    private fun DeezerArtistDto.toArtistItem(): ArtistItem = ArtistItem(
+        id = "dz_art_$id",
+        name = name,
+        artworkUrl = picture_xl ?: picture_big ?: picture_medium.orEmpty(),
+        source = MusicSource.DEEZER
+    )
+
+    private fun RadioStationDto.toTrack(): Track? {
+        val stream = (url_resolved ?: url).orEmpty()
+        if (!stream.startsWith("https://")) return null
+        if (name.isBlank()) return null
+        return Track(
+            id = "rad_${stationuuid.take(24)}",
+            title = name.trim(),
+            artist = "${country?.ifBlank { "Global" } ?: "Global"} • ${bitrate ?: 128} kbps ${codec.orEmpty()}".trim(),
+            album = "Live Radio",
+            artworkUrl = favicon.orEmpty().takeIf { it.startsWith("https://") }.orEmpty(),
+            previewUrl = stream,
+            durationSec = 0,
+            source = MusicSource.RADIO,
+            genre = tags.orEmpty(),
+            isLive = true
+        )
+    }
+}

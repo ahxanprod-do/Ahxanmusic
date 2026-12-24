@@ -1,0 +1,238 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidSource(src) {
+      return src is string && src in ['itunes', 'deezer', 'radio', 'youtube'];
+    }
+
+    function isValidOptionalString(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidOptionalBool(data, key) {
+      return !(key in data) || data[key] is bool;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        isValidOptionalString(data, 'email', 254) &&
+        isValidOptionalString(data, 'photoUrl', 1000) &&
+        isValidOptionalString(data, 'preferredLanguage', 20) &&
+        isValidOptionalString(data, 'contentCountry', 8) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPlaylist(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        isValidOptionalString(data, 'description', 500) &&
+        isValidOptionalString(data, 'coverUrl', 1000) &&
+        data.trackCount is int && data.trackCount >= 0 && data.trackCount <= 5000 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSavedTrack(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.trackId is string && data.trackId.size() >= 1 && data.trackId.size() <= 128 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        data.artist is string && data.artist.size() >= 1 && data.artist.size() <= 200 &&
+        isValidOptionalString(data, 'album', 200) &&
+        isValidOptionalString(data, 'albumId', 128) &&
+        isValidOptionalString(data, 'artworkUrl', 1000) &&
+        isValidOptionalString(data, 'previewUrl', 1200) &&
+        data.durationSec is int && data.durationSec >= 0 && data.durationSec <= 86400 &&
+        isValidSource(data.source) &&
+        data.addedAt is timestamp && data.addedAt <= request.time;
+    }
+
+    function isValidHistoryEntry(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.trackId is string && data.trackId.size() >= 1 && data.trackId.size() <= 128 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        data.artist is string && data.artist.size() >= 1 && data.artist.size() <= 200 &&
+        isValidOptionalString(data, 'album', 200) &&
+        isValidOptionalString(data, 'albumId', 128) &&
+        isValidOptionalString(data, 'artworkUrl', 1000) &&
+        isValidOptionalString(data, 'previewUrl', 1200) &&
+        data.durationSec is int && data.durationSec >= 0 && data.durationSec <= 86400 &&
+        isValidSource(data.source) &&
+        data.playedAt is timestamp && data.playedAt <= request.time;
+    }
+
+    function isValidSettings(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time &&
+        isValidOptionalString(data, 'themeMode', 32) &&
+        isValidOptionalString(data, 'nowPlayingStyle', 48) &&
+        isValidOptionalString(data, 'appIconChoice', 48) &&
+        isValidOptionalString(data, 'lyricsStyle', 48) &&
+        isValidOptionalString(data, 'themeAccent', 32) &&
+        isValidOptionalString(data, 'language', 32) &&
+        isValidOptionalString(data, 'contentCountry', 8) &&
+        isValidOptionalString(data, 'preferredAudioLang', 32) &&
+        isValidOptionalString(data, 'audioQuality', 48) &&
+        isValidOptionalString(data, 'downloadQuality', 48) &&
+        isValidOptionalString(data, 'videoQuality', 24) &&
+        isValidOptionalString(data, 'eqPreset', 48) &&
+        isValidOptionalString(data, 'rotationDirection', 24) &&
+        isValidOptionalString(data, 'lyricsProvider', 48) &&
+        isValidOptionalString(data, 'translationLang', 16) &&
+        isValidOptionalBool(data, 'animatedLyricsBg') &&
+        isValidOptionalBool(data, 'pulseToBeat') &&
+        isValidOptionalBool(data, 'romanizationEnabled') &&
+        isValidOptionalBool(data, 'liquidGlassEnabled') &&
+        isValidOptionalBool(data, 'scrollLongText') &&
+        isValidOptionalBool(data, 'useSystemFont') &&
+        isValidOptionalBool(data, 'downloadLikedSongs') &&
+        isValidOptionalBool(data, 'smartDownloads') &&
+        isValidOptionalBool(data, 'playVideoMode') &&
+        isValidOptionalBool(data, 'trackHistoryEnabled') &&
+        isValidOptionalBool(data, 'normalizeVolume') &&
+        isValidOptionalBool(data, 'skipSilence') &&
+        isValidOptionalBool(data, 'eqEnabled') &&
+        isValidOptionalBool(data, 'delayEnabled') &&
+        isValidOptionalBool(data, 'reverbEnabled') &&
+        isValidOptionalBool(data, 'audio8dEnabled') &&
+        isValidOptionalBool(data, 'savePlaybackState') &&
+        isValidOptionalBool(data, 'killServiceOnExit') &&
+        isValidOptionalBool(data, 'crossfadeEnabled') &&
+        (!('liquidGlassTint' in data) || (data.liquidGlassTint is number && data.liquidGlassTint >= 0 && data.liquidGlassTint <= 1)) &&
+        (!('preampDb' in data) || (data.preampDb is number && data.preampDb >= -12 && data.preampDb <= 12)) &&
+        (!('rotationSpeedSec' in data) || (data.rotationSpeedSec is int && data.rotationSpeedSec >= 3 && data.rotationSpeedSec <= 30)) &&
+        (!('lyricsOffsetMs' in data) || (data.lyricsOffsetMs is int && data.lyricsOffsetMs >= -5000 && data.lyricsOffsetMs <= 5000)) &&
+        (!('eqBands' in data) || (data.eqBands is list && data.eqBands.size() <= 10 && (data.eqBands.size() == 0 || data.eqBands[0] is number)));
+    }
+
+    match /users/{userId} {
+      allow get, list: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidId(userId) &&
+        incoming().keys().hasAll(['userId', 'displayName', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'preferredLanguage', 'contentCountry', 'createdAt', 'updatedAt']) &&
+        isValidUserProfile(incoming(), userId);
+      allow update: if isValidUserProfile(incoming(), userId) && isOwner(userId) && isValidId(userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'preferredLanguage', 'contentCountry', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /playlists/{playlistId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(playlistId);
+        allow create: if isOwner(userId) && isValidId(playlistId) &&
+          incoming().keys().hasAll(['userId', 'name', 'trackCount', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'name', 'description', 'coverUrl', 'trackCount', 'createdAt', 'updatedAt']) &&
+          isValidPlaylist(incoming(), userId);
+        allow update: if isValidPlaylist(incoming(), userId) && isOwner(userId) && isValidId(playlistId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'coverUrl', 'trackCount', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(playlistId);
+
+        match /tracks/{trackId} {
+          allow list: if isOwner(userId);
+          allow get: if isOwner(userId) && isValidId(playlistId) && isValidId(trackId);
+          allow create: if isOwner(userId) && isValidId(playlistId) && isValidId(trackId) &&
+            incoming().keys().hasAll(['userId', 'trackId', 'title', 'artist', 'source', 'durationSec', 'addedAt']) &&
+            incoming().keys().hasOnly(['userId', 'trackId', 'title', 'artist', 'album', 'albumId', 'artworkUrl', 'previewUrl', 'durationSec', 'source', 'addedAt']) &&
+            isValidSavedTrack(incoming(), userId);
+          allow update: if isValidSavedTrack(incoming(), userId) && isOwner(userId) && isValidId(playlistId) && isValidId(trackId) &&
+            incoming().userId == existing().userId &&
+            incoming().addedAt == existing().addedAt &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'artist', 'album', 'albumId', 'artworkUrl', 'previewUrl', 'durationSec', 'source']);
+          allow delete: if isOwner(userId) && isValidId(playlistId) && isValidId(trackId);
+        }
+      }
+
+      match /favorites/{trackId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(trackId);
+        allow create: if isOwner(userId) && isValidId(trackId) &&
+          incoming().keys().hasAll(['userId', 'trackId', 'title', 'artist', 'source', 'durationSec', 'addedAt']) &&
+          incoming().keys().hasOnly(['userId', 'trackId', 'title', 'artist', 'album', 'albumId', 'artworkUrl', 'previewUrl', 'durationSec', 'source', 'addedAt']) &&
+          isValidSavedTrack(incoming(), userId);
+        allow update: if isValidSavedTrack(incoming(), userId) && isOwner(userId) && isValidId(trackId) &&
+          incoming().userId == existing().userId &&
+          incoming().addedAt == existing().addedAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'artist', 'album', 'albumId', 'artworkUrl', 'previewUrl', 'durationSec', 'source']);
+        allow delete: if isOwner(userId) && isValidId(trackId);
+      }
+
+      match /history/{entryId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(entryId);
+        allow create: if isOwner(userId) && isValidId(entryId) &&
+          incoming().keys().hasAll(['userId', 'trackId', 'title', 'artist', 'source', 'durationSec', 'playedAt']) &&
+          incoming().keys().hasOnly(['userId', 'trackId', 'title', 'artist', 'album', 'albumId', 'artworkUrl', 'previewUrl', 'durationSec', 'source', 'playedAt']) &&
+          isValidHistoryEntry(incoming(), userId);
+        allow update: if isValidHistoryEntry(incoming(), userId) && isOwner(userId) && isValidId(entryId) &&
+          incoming().userId == existing().userId &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'artist', 'album', 'albumId', 'artworkUrl', 'previewUrl', 'durationSec', 'source', 'playedAt']);
+        allow delete: if isOwner(userId) && isValidId(entryId);
+      }
+
+      match /settings/{settingsId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(settingsId);
+        allow create: if isOwner(userId) && isValidId(settingsId) &&
+          incoming().keys().hasAll(['userId', 'updatedAt']) &&
+          incoming().keys().hasOnly([
+            'userId', 'themeMode', 'nowPlayingStyle', 'appIconChoice', 'lyricsStyle',
+            'animatedLyricsBg', 'pulseToBeat', 'romanizationEnabled', 'themeAccent',
+            'liquidGlassEnabled', 'liquidGlassTint', 'scrollLongText', 'useSystemFont',
+            'language', 'contentCountry', 'preferredAudioLang', 'audioQuality',
+            'downloadQuality', 'videoQuality', 'downloadLikedSongs', 'smartDownloads',
+            'playVideoMode', 'trackHistoryEnabled', 'normalizeVolume', 'skipSilence',
+            'eqEnabled', 'eqPreset', 'preampDb', 'eqBands', 'delayEnabled',
+            'reverbEnabled', 'audio8dEnabled', 'rotationDirection', 'rotationSpeedSec',
+            'savePlaybackState', 'killServiceOnExit', 'crossfadeEnabled',
+            'lyricsProvider', 'lyricsOffsetMs', 'translationLang', 'updatedAt'
+          ]) &&
+          isValidSettings(incoming(), userId);
+        allow update: if isValidSettings(incoming(), userId) && isOwner(userId) && isValidId(settingsId) &&
+          incoming().userId == existing().userId &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'themeMode', 'nowPlayingStyle', 'appIconChoice', 'lyricsStyle',
+            'animatedLyricsBg', 'pulseToBeat', 'romanizationEnabled', 'themeAccent',
+            'liquidGlassEnabled', 'liquidGlassTint', 'scrollLongText', 'useSystemFont',
+            'language', 'contentCountry', 'preferredAudioLang', 'audioQuality',
+            'downloadQuality', 'videoQuality', 'downloadLikedSongs', 'smartDownloads',
+            'playVideoMode', 'trackHistoryEnabled', 'normalizeVolume', 'skipSilence',
+            'eqEnabled', 'eqPreset', 'preampDb', 'eqBands', 'delayEnabled',
+            'reverbEnabled', 'audio8dEnabled', 'rotationDirection', 'rotationSpeedSec',
+            'savePlaybackState', 'killServiceOnExit', 'crossfadeEnabled',
+            'lyricsProvider', 'lyricsOffsetMs', 'translationLang', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(settingsId);
+      }
+    }
+  }
+}

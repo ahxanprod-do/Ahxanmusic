@@ -1,0 +1,6 @@
+{
+  "name": "Ahxan Music",
+  "description": "Liquid Glass Android music streaming app with live catalog discovery (iTunes, Deezer, MusicBrainz & optional YouTube Data API v3), LRCLIB synchronized lyrics, Media3 audio engine with 10-band EQ and 8D audio, Firebase Auth & Firestore sync, and Cloudinary free media storage.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

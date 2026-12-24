@@ -1,0 +1,148 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile stored under /users/{userId}. Profile picture URLs point to Cloudinary (not Firebase Storage).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Matches request.auth.uid" },
+        "displayName": { "type": "string", "description": "User display name" },
+        "email": { "type": "string", "description": "User email from Google Sign-In" },
+        "photoUrl": { "type": "string", "description": "Cloudinary or Google avatar URL" },
+        "preferredLanguage": { "type": "string", "description": "Preferred UI language code" },
+        "contentCountry": { "type": "string", "description": "Two-letter country code for music catalog" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "displayName", "createdAt", "updatedAt"]
+    },
+    "UserPlaylist": {
+      "title": "UserPlaylist",
+      "description": "User-authored playlist metadata. Cover images are hosted on Cloudinary free tier.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "coverUrl": { "type": "string" },
+        "trackCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "trackCount", "createdAt", "updatedAt"]
+    },
+    "SavedTrack": {
+      "title": "SavedTrack",
+      "description": "Favorite song or track inside a user playlist.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "trackId": { "type": "string" },
+        "title": { "type": "string" },
+        "artist": { "type": "string" },
+        "album": { "type": "string" },
+        "albumId": { "type": "string" },
+        "artworkUrl": { "type": "string" },
+        "previewUrl": { "type": "string" },
+        "durationSec": { "type": "integer" },
+        "source": { "type": "string", "enum": ["itunes", "deezer", "radio", "youtube"] },
+        "addedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "trackId", "title", "artist", "source", "durationSec", "addedAt"]
+    },
+    "HistoryEntry": {
+      "title": "HistoryEntry",
+      "description": "User listening history record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "trackId": { "type": "string" },
+        "title": { "type": "string" },
+        "artist": { "type": "string" },
+        "album": { "type": "string" },
+        "albumId": { "type": "string" },
+        "artworkUrl": { "type": "string" },
+        "previewUrl": { "type": "string" },
+        "durationSec": { "type": "integer" },
+        "source": { "type": "string", "enum": ["itunes", "deezer", "radio", "youtube"] },
+        "playedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "trackId", "title", "artist", "source", "durationSec", "playedAt"]
+    },
+    "UserSettings": {
+      "title": "UserSettings",
+      "description": "User interface, content, lyrics, audio and playback preferences synced across devices.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "themeMode": { "type": "string" },
+        "nowPlayingStyle": { "type": "string" },
+        "appIconChoice": { "type": "string" },
+        "lyricsStyle": { "type": "string" },
+        "animatedLyricsBg": { "type": "boolean" },
+        "pulseToBeat": { "type": "boolean" },
+        "romanizationEnabled": { "type": "boolean" },
+        "themeAccent": { "type": "string" },
+        "liquidGlassEnabled": { "type": "boolean" },
+        "liquidGlassTint": { "type": "number" },
+        "scrollLongText": { "type": "boolean" },
+        "useSystemFont": { "type": "boolean" },
+        "language": { "type": "string" },
+        "contentCountry": { "type": "string" },
+        "preferredAudioLang": { "type": "string" },
+        "audioQuality": { "type": "string" },
+        "downloadQuality": { "type": "string" },
+        "videoQuality": { "type": "string" },
+        "downloadLikedSongs": { "type": "boolean" },
+        "smartDownloads": { "type": "boolean" },
+        "playVideoMode": { "type": "boolean" },
+        "trackHistoryEnabled": { "type": "boolean" },
+        "normalizeVolume": { "type": "boolean" },
+        "skipSilence": { "type": "boolean" },
+        "eqEnabled": { "type": "boolean" },
+        "eqPreset": { "type": "string" },
+        "preampDb": { "type": "number" },
+        "eqBands": { "type": "array" },
+        "delayEnabled": { "type": "boolean" },
+        "reverbEnabled": { "type": "boolean" },
+        "audio8dEnabled": { "type": "boolean" },
+        "rotationDirection": { "type": "string" },
+        "rotationSpeedSec": { "type": "integer" },
+        "savePlaybackState": { "type": "boolean" },
+        "killServiceOnExit": { "type": "boolean" },
+        "crossfadeEnabled": { "type": "boolean" },
+        "lyricsProvider": { "type": "string" },
+        "lyricsOffsetMs": { "type": "integer" },
+        "translationLang": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated user profile document isolated by userId."
+    },
+    "/users/{userId}/playlists/{playlistId}": {
+      "schema": { "$ref": "#/entities/UserPlaylist" },
+      "description": "User's custom playlists."
+    },
+    "/users/{userId}/playlists/{playlistId}/tracks/{trackId}": {
+      "schema": { "$ref": "#/entities/SavedTrack" },
+      "description": "Tracks saved inside a user playlist."
+    },
+    "/users/{userId}/favorites/{trackId}": {
+      "schema": { "$ref": "#/entities/SavedTrack" },
+      "description": "User's liked songs."
+    },
+    "/users/{userId}/history/{entryId}": {
+      "schema": { "$ref": "#/entities/HistoryEntry" },
+      "description": "User's listening history entries."
+    },
+    "/users/{userId}/settings/{settingsId}": {
+      "schema": { "$ref": "#/entities/UserSettings" },
+      "description": "User app settings document (settingsId = 'preferences')."
+    }
+  }
+}
