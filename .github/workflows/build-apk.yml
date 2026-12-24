@@ -15,6 +15,26 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Pre-flight check (resources, config, disk & RAM)
+        run: |
+          echo "=== Memory & Disk ==="
+          free -h || true
+          df -h . || true
+          echo "=== Checking for empty/0B files in app/src/main/res and app/ ==="
+          EMPTY_FILES=$(find app/src/main/res -type f -size 0 2>/dev/null || true)
+          if [ -n "$EMPTY_FILES" ]; then
+            echo "::error::Empty (0 B) resource files detected:"
+            echo "$EMPTY_FILES"
+            exit 1
+          fi
+          if [ ! -s "app/google-services.json" ]; then
+            echo "::warning::app/google-services.json is missing or 0 B"
+          else
+            ls -lh app/google-services.json
+          fi
 
       - name: Set up JDK 21 (Temurin)
         uses: actions/setup-java@v4
@@ -36,11 +56,11 @@ jobs:
         run: |
           if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
             echo "Restoring debug.keystore from GitHub Secret..."
-            echo "$DEBUG_KEYSTORE_BASE64" | base64 --decode > debug.keystore
-          elif [ -f "debug.keystore.base64" ]; then
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d ' \r\n' | base64 --decode > debug.keystore
+          elif [ -s "debug.keystore.base64" ]; then
             echo "Restoring debug.keystore from debug.keystore.base64..."
-            tr -d '\r\n' < debug.keystore.base64 | base64 --decode > debug.keystore
-          elif [ ! -f "debug.keystore" ]; then
+            tr -d ' \r\n' < debug.keystore.base64 | base64 --decode > debug.keystore
+          elif [ ! -s "debug.keystore" ]; then
             echo "Generating new debug.keystore..."
             keytool -genkeypair -v \
               -keystore debug.keystore \
@@ -52,10 +72,11 @@ jobs:
               -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
           fi
+          ls -lh debug.keystore
           echo "=== Signing Certificate Fingerprints (for Firebase Console) ==="
           keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android | grep -E "SHA1:|SHA256:" || true
 
-      - name: Ensure .env.example exists
+      - name: Ensure .env exists
         run: |
           if [ ! -f ".env" ] && [ -f ".env.example" ]; then
             cp .env.example .env
@@ -64,10 +85,34 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Make gradlew executable and build Debug APK
+      - name: Build Debug APK
         run: |
+          set -o pipefail
+          sed -i 's/\r$//' gradlew
           chmod +x gradlew
-          ./gradlew :app:assembleDebug --stacktrace --no-daemon
+          ./gradlew :app:assembleDebug \
+            --no-daemon \
+            --no-configuration-cache \
+            --console=plain \
+            --stacktrace \
+            -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
+            -Dorg.gradle.workers.max=2 \
+            2>&1 | tee build.log || {
+              echo ""
+              echo "================ EXACT ERROR SUMMARY ================"
+              grep -nE "^FAILURE:|^\* What went wrong:|^> |^Caused by:|^e: |Execution failed for task|OutOfMemoryError|AAPT2|ResourceCompilation" build.log | head -n 60 || true
+              echo "====================================================="
+              exit 1
+            }
+
+      - name: Upload build.log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gradle-build-log
+          path: build.log
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Copy APK to friendly filename
         run: |
@@ -92,3 +137,4 @@ jobs:
           files: AhxanMusic-debug.apk
           draft: false
           prerelease: false
+          make_latest: 'true'
