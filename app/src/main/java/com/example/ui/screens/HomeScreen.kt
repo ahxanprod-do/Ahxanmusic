@@ -302,8 +302,9 @@ fun HomeScreen(
                     title = "Music videos for you",
                     actionLabel = "Play all",
                     onAction = {
-                        if (feed.trendingSongs.isNotEmpty()) {
-                            onPlayTrack(feed.trendingSongs.first(), feed.trendingSongs)
+                        val queue = feed.fullSongs.ifEmpty { feed.trendingSongs }
+                        if (queue.isNotEmpty()) {
+                            onPlayTrack(queue.first(), queue)
                         }
                     }
                 )
@@ -317,25 +318,7 @@ fun HomeScreen(
                             video = video,
                             onClick = {
                                 val ytId = video.id.takeIf { it.startsWith("yt_") }?.removePrefix("yt_")
-                                if (ytId != null) {
-                                    onOpenYouTubeEmbed(video.title, video.artist, ytId)
-                                } else if (video.previewUrl.startsWith("https://")) {
-                                    onPlayTrack(
-                                        Track(
-                                            id = video.id,
-                                            title = video.title,
-                                            artist = video.artist,
-                                            artworkUrl = video.thumbnailUrl,
-                                            previewUrl = video.previewUrl,
-                                            durationSec = video.durationSec.coerceAtLeast(30),
-                                            source = video.source,
-                                            externalUrl = video.externalUrl
-                                        ),
-                                        feed.trendingSongs
-                                    )
-                                } else {
-                                    onOpenYouTubeEmbed(video.title, video.artist, null)
-                                }
+                                onOpenYouTubeEmbed(video.title, video.artist, ytId)
                             }
                         )
                     }
@@ -767,6 +750,18 @@ fun SquareTrackCard(track: Track, onClick: () -> Unit) {
                             if (track.isLive) AhxanRedLive else com.example.ui.theme.AhxanCyan,
                             RoundedCornerShape(6.dp)
                         )
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            } else if (track.localFilePath.isBlank()) {
+                Text(
+                    text = "30s",
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(8.dp)
+                        .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(6.dp))
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 )
             }

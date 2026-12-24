@@ -60,8 +60,8 @@ class MusicCatalogRepository {
 
                 val fullSongsDef = async { fetchAudiusFullSongs(mood) }
                 val videosDef = async { fetchMusicVideos(moodQuery, country) }
-                val trendingDef = async { fetchTrendingTracks(moodQuery, country) }
-                val releasesDef = async { fetchNewReleases(mood, country) }
+                val trendingDef = async { fetchTrendingTracks(mood) }
+                val releasesDef = async { fetchNewReleases(mood) }
                 val albumsDef = async { fetchPopularAlbums(moodQuery, country) }
                 val stationsDef = async { fetchLiveRadioStations(mood) }
                 val artistsDef = async { fetchTopArtists(mood) }
@@ -71,7 +71,7 @@ class MusicCatalogRepository {
                         id = "ed_romantic",
                         title = "Bollywood Romantic Moments",
                         subtitle = "Arijit Singh, Pritam, Amitabh Bhattacharya",
-                        query = "Arijit Singh romantic bollywood",
+                        query = "arijit singh",
                         localDrawableRes = R.drawable.img_playlist_romantic_1798102875469,
                         categoryTag = "Romantic"
                     ),
@@ -79,7 +79,7 @@ class MusicCatalogRepository {
                         id = "ed_sufi",
                         title = "Ishq Sufiyana",
                         subtitle = "Kamal Khan, Rahat Fateh Ali, Pritam",
-                        query = "Ishq Sufiyana Rahat Fateh Ali Khan",
+                        query = "rahat fateh ali",
                         localDrawableRes = R.drawable.img_playlist_sufiyana_1798102876174,
                         categoryTag = "Sufi"
                     ),
@@ -87,22 +87,25 @@ class MusicCatalogRepository {
                         id = "ed_uncut",
                         title = "Uncut Punjabi",
                         subtitle = "Sidhu Moose Wala, Karan Aujla, DIVINE",
-                        query = "Sidhu Moose Wala Karan Aujla",
+                        query = "punjabi songs",
                         categoryTag = "Punjabi"
                     ),
                     EditorialCard(
                         id = "ed_global",
                         title = "Global Liquid Hits",
                         subtitle = "The Weeknd, Dua Lipa, Travis Scott",
-                        query = "The Weeknd global pop hits",
+                        query = "the weeknd remix",
                         categoryTag = "English"
                     )
                 )
 
                 val fullSongs = fullSongsDef.await()
-                val trending = trendingDef.await()
-                val mergedTrending = (fullSongs.take(4) + trending)
+                val trendingRaw = trendingDef.await()
+                val fullIds = fullSongs.map { it.id }.toSet()
+                val mergedTrending = (trendingRaw.filterNot { it.id in fullIds } + fullSongs)
                     .distinctBy { "${it.title.lowercase()}|${it.artist.substringBefore(',').lowercase()}" }
+                val releasesRaw = releasesDef.await()
+                val newReleases = releasesRaw.ifEmpty { fullSongs.reversed() }
                 val enrichedEditorial = editorial.mapIndexed { idx, card ->
                     if (card.localDrawableRes != null) card
                     else card.copy(artworkUrl = mergedTrending.getOrNull(idx + 2)?.artworkUrl.orEmpty())
@@ -114,7 +117,7 @@ class MusicCatalogRepository {
                     editorialPlaylists = enrichedEditorial,
                     liveStations = stationsDef.await(),
                     trendingSongs = mergedTrending,
-                    newReleases = releasesDef.await(),
+                    newReleases = newReleases,
                     popularAlbums = albumsDef.await(),
                     topArtists = artistsDef.await()
                 )
@@ -172,8 +175,14 @@ class MusicCatalogRepository {
         withContext(Dispatchers.IO) {
             coroutineScope {
                 val fromAudiusDef = async {
-                    runCatching { audius.searchTracks(query = query, limit = 12).data.mapNotNull { it.toTrack() } }
+                    runCatching { audius.searchTracks(query = query, limit = limit).data.mapNotNull { it.toTrack() } }
                         .getOrDefault(emptyList())
+                }
+                val fromAudius = fromAudiusDef.await()
+                if (fromAudius.size >= 6) {
+                    return@coroutineScope fromAudius.distinctBy {
+                        "${it.title.lowercase()}|${it.artist.substringBefore(',').lowercase()}"
+                    }
                 }
                 val fromITunesDef = async {
                     runCatching { iTunes.search(term = query, entity = "song", country = country, limit = limit).results.mapNotNull { it.toTrack() } }
@@ -183,7 +192,7 @@ class MusicCatalogRepository {
                     runCatching { deezer.searchTracks(query = query, limit = limit).data.mapNotNull { it.toTrack() } }
                         .getOrDefault(emptyList())
                 }
-                (fromAudiusDef.await() + fromITunesDef.await() + fromDeezerDef.await())
+                (fromAudius + fromITunesDef.await() + fromDeezerDef.await())
                     .distinctBy { "${it.title.lowercase()}|${it.artist.substringBefore(',').lowercase()}" }
             }
         }
@@ -300,49 +309,79 @@ class MusicCatalogRepository {
         }.getOrDefault(emptyList())
     }
 
-    private suspend fun fetchAudiusFullSongs(mood: String): List<Track> {
+    private suspend fun fetchAudiusPool(query: String, limit: Int = 25): List<Track> =
+        runCatching { audius.searchTracks(query = query, limit = limit).data.mapNotNull { it.toTrack() } }
+            .getOrDefault(emptyList())
+
+    private suspend fun fetchAudiusFullSongs(mood: String): List<Track> = coroutineScope {
         val moodSearch = when (mood) {
-            "Romantic" -> "bollywood romantic lofi"
-            "Sufi" -> "sufi qawwali hindi"
-            "Punjabi" -> "punjabi remix hip hop"
-            "Chill" -> "hindi lofi chill"
+            "Romantic" -> "arijit singh"
+            "Sufi" -> "rahat fateh ali"
+            "Punjabi" -> "punjabi songs"
+            "Chill" -> "hindi lofi"
             "Workout" -> "workout phonk bass"
-            "Party" -> "dance club party mix"
+            "Party" -> "bollywood remix"
             "Focus" -> "ambient piano study"
-            else -> null
+            else -> "bollywood hindi"
         }
-        val primary = runCatching {
-            if (moodSearch == null) {
-                audius.getTrendingTracks(time = "week", limit = 20).data.mapNotNull { it.toTrack() }
-            } else {
-                audius.searchTracks(query = moodSearch, limit = 20).data.mapNotNull { it.toTrack() }
+        val primaryDef = async { fetchAudiusPool(moodSearch, 25) }
+        val secondaryDef = async {
+            if (mood == "All") fetchAudiusPool("arijit singh", 15)
+            else runCatching { audius.getTrendingTracks(time = "week", limit = 25).data.mapNotNull { it.toTrack() } }
+                .getOrDefault(emptyList())
+        }
+        val primary = primaryDef.await()
+        val secondary = secondaryDef.await()
+        val merged = (primary + secondary).distinctBy { it.id }
+        if (merged.size >= 8) merged
+        else {
+            val trendingFallback = runCatching {
+                audius.getTrendingTracks(time = "month", limit = 25).data.mapNotNull { it.toTrack() }
+            }.getOrDefault(emptyList())
+            (merged + trendingFallback).distinctBy { it.id }
+        }
+    }
+
+    private suspend fun fetchTrendingTracks(mood: String): List<Track> = coroutineScope {
+        val trendDef = async {
+            runCatching { audius.getTrendingTracks(time = "week", limit = 25).data.mapNotNull { it.toTrack() } }
+                .getOrDefault(emptyList())
+        }
+        val query = when (mood) {
+            "Romantic" -> "bollywood love"
+            "Sufi" -> "sufi"
+            "Punjabi" -> "sidhu moose wala"
+            "Chill" -> "hindi lofi"
+            "Workout" -> "punjabi gym"
+            "Party" -> "bollywood remix"
+            "Focus" -> "lofi instrumental"
+            else -> "punjabi songs"
+        }
+        val regionalDef = async { fetchAudiusPool(query, 25) }
+        (regionalDef.await() + trendDef.await())
+            .distinctBy { "${it.title.lowercase()}|${it.artist.substringBefore(',').lowercase()}" }
+    }
+
+    private suspend fun fetchNewReleases(mood: String): List<Track> = coroutineScope {
+        val queryA = when (mood) {
+            "Romantic" -> "hindi romantic"
+            "Sufi" -> "qawwali"
+            "Punjabi" -> "karan aujla"
+            "Chill" -> "lofi hindi"
+            "Workout" -> "phonk"
+            "Party" -> "party remix"
+            "Focus" -> "piano ambient"
+            else -> "bollywood remix"
+        }
+        val queryB = if (mood == "All") "hindi lofi" else "$mood music"
+        val aDef = async { fetchAudiusPool(queryA, 25) }
+        val bDef = async { fetchAudiusPool(queryB, 15) }
+        (aDef.await() + bDef.await())
+            .distinctBy { "${it.title.lowercase()}|${it.artist.substringBefore(',').lowercase()}" }
+            .ifEmpty {
+                runCatching { audius.getTrendingTracks(time = "month", limit = 20).data.mapNotNull { it.toTrack() } }
+                    .getOrDefault(emptyList())
             }
-        }.getOrDefault(emptyList())
-
-        if (primary.size >= 6) return primary
-        val trendingFallback = runCatching {
-            audius.getTrendingTracks(time = "month", limit = 20).data.mapNotNull { it.toTrack() }
-        }.getOrDefault(emptyList())
-        return (primary + trendingFallback).distinctBy { it.id }
-    }
-
-    private suspend fun fetchTrendingTracks(query: String, country: String): List<Track> = coroutineScope {
-        val itDef = async {
-            runCatching { iTunes.search(term = query, entity = "song", country = country, limit = 20).results.mapNotNull { it.toTrack() } }
-                .getOrDefault(emptyList())
-        }
-        val dzDef = async {
-            runCatching { deezer.getCharts(limit = 15).tracks?.data.orEmpty().mapNotNull { it.toTrack() } }
-                .getOrDefault(emptyList())
-        }
-        (itDef.await() + dzDef.await()).distinctBy { "${it.title.lowercase()}|${it.artist.substringBefore(',').lowercase()}" }
-    }
-
-    private suspend fun fetchNewReleases(mood: String, country: String): List<Track> {
-        val q = if (mood == "All") "2025 2026 Bollywood Punjabi new songs" else "$mood new music"
-        return runCatching {
-            iTunes.search(term = q, entity = "song", country = country, limit = 18).results.mapNotNull { it.toTrack() }
-        }.getOrDefault(emptyList())
     }
 
     private suspend fun fetchPopularAlbums(query: String, country: String): List<AlbumItem> {
@@ -406,7 +445,9 @@ class MusicCatalogRepository {
         sanitizeArtworkUrl(url).takeIf { it.isNotBlank() }
 
     private fun AudiusTrackDto.toTrack(): Track? {
-        if (id.isBlank() || title.isBlank() || isStreamable == false) return null
+        if (id.isBlank() || title.isBlank()) return null
+        if (isStreamable == false || isStreamGated == true || access?.stream == false) return null
+        if (duration < 60) return null
         val art = sanitizeArtworkUrl(firstNonBlank(artwork?.large, artwork?.medium, artwork?.small))
         val streamUrl = "https://api.audius.co/v1/tracks/$id/stream?app_name=AhxanMusic"
         val extUrl = permalink?.takeIf { it.isNotBlank() }?.let {
@@ -419,7 +460,7 @@ class MusicCatalogRepository {
             album = genre.orEmpty().ifBlank { "Single" },
             artworkUrl = art,
             previewUrl = streamUrl,
-            durationSec = duration.coerceAtLeast(30),
+            durationSec = duration,
             source = MusicSource.AUDIUS,
             releaseYear = releaseDate?.take(4).orEmpty(),
             genre = genre.orEmpty(),

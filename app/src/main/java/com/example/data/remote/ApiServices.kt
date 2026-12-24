@@ -249,6 +249,16 @@ data class AudiusListResponse(
     val data: List<AudiusTrackDto> = emptyList()
 )
 
+data class AudiusAccessDto(
+    val stream: Boolean? = null,
+    val download: Boolean? = null
+)
+
+data class AudiusStreamDto(
+    val url: String? = null,
+    val mirrors: List<String>? = null
+)
+
 data class AudiusTrackDto(
     val id: String = "",
     val title: String = "",
@@ -257,6 +267,9 @@ data class AudiusTrackDto(
     val mood: String? = null,
     val permalink: String? = null,
     @com.squareup.moshi.Json(name = "is_streamable") val isStreamable: Boolean? = true,
+    @com.squareup.moshi.Json(name = "is_stream_gated") val isStreamGated: Boolean? = false,
+    val access: AudiusAccessDto? = null,
+    val stream: AudiusStreamDto? = null,
     @com.squareup.moshi.Json(name = "release_date") val releaseDate: String? = null,
     val user: AudiusUserDto? = null,
     val artwork: AudiusArtworkDto? = null
