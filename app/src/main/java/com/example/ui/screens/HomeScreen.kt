@@ -272,6 +272,27 @@ fun HomeScreen(
             }
         }
 
+        // ===== 0. Full-Length Songs • Free (Audius Discovery API) =====
+        if (feed.fullSongs.isNotEmpty()) {
+            item {
+                SectionHeaderRow(
+                    eyebrow = "FULL LENGTH • FREE TO PLAY",
+                    title = "Full songs for you",
+                    actionLabel = "Play all",
+                    onAction = { onPlayTrack(feed.fullSongs.first(), feed.fullSongs) }
+                )
+                Spacer(Modifier.height(10.dp))
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(feed.fullSongs, key = { "full_${it.id}" }) { track ->
+                        SquareTrackCard(track = track, onClick = { onPlayTrack(track, feed.fullSongs) })
+                    }
+                }
+            }
+        }
+
         // ===== 1. Music videos for you =====
         if (feed.musicVideos.isNotEmpty()) {
             item {
@@ -724,12 +745,30 @@ fun SquareTrackCard(track: Track, onClick: () -> Unit) {
             .width(136.dp)
             .clickable(onClick = onClick)
     ) {
-        ArtworkImage(
-            url = track.artworkUrl,
-            contentDescription = track.title,
-            modifier = Modifier.size(136.dp),
-            shape = RoundedCornerShape(16.dp)
-        )
+        Box(modifier = Modifier.size(136.dp)) {
+            ArtworkImage(
+                url = track.artworkUrl,
+                contentDescription = track.title,
+                modifier = Modifier.fillMaxSize(),
+                shape = RoundedCornerShape(16.dp)
+            )
+            if (track.isFullLength || track.isLive) {
+                Text(
+                    text = if (track.isLive) "LIVE" else "FULL",
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (track.isLive) Color.White else Color(0xFF04101A),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(8.dp)
+                        .background(
+                            if (track.isLive) AhxanRedLive else com.example.ui.theme.AhxanCyan,
+                            RoundedCornerShape(6.dp)
+                        )
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+        }
         Spacer(Modifier.height(6.dp))
         Text(
             text = track.title,
@@ -797,7 +836,7 @@ fun TrackListRow(
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (trackNumber != null) {
+        if (trackNumber != null && trackNumber > 0) {
             Text(
                 text = "$trackNumber",
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
@@ -814,15 +853,39 @@ fun TrackListRow(
             Spacer(Modifier.width(12.dp))
         }
         Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = track.title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (track.isFullLength || track.isLive) {
+                    Text(
+                        text = if (track.isLive) "LIVE" else "FULL",
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (track.isLive) Color.White else Color(0xFF04101A),
+                        modifier = Modifier
+                            .background(
+                                if (track.isLive) AhxanRedLive else com.example.ui.theme.AhxanCyan,
+                                RoundedCornerShape(4.dp)
+                            )
+                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                    )
+                }
+            }
             Text(
-                text = track.title,
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = "${track.artist} • ${track.source.label}",
+                text = "${track.artist} • ${
+                    when {
+                        track.isLive -> "Live Radio"
+                        track.isFullLength -> "Full Song"
+                        track.localFilePath.isNotBlank() -> "Offline"
+                        else -> "30s Preview"
+                    }
+                }",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

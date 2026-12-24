@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -71,6 +73,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -88,6 +91,7 @@ import com.example.data.model.formatMs
 import com.example.ui.components.ArtworkImage
 import com.example.ui.components.LiquidGlassSurface
 import com.example.ui.components.MarqueeAwareText
+import com.example.ui.components.normalizeArtworkUrl
 import com.example.ui.theme.AhxanCyan
 
 @Composable
@@ -140,11 +144,13 @@ fun NowPlayingScreen(
         label = "artScale"
     )
 
+    val context = LocalContext.current
+    val bgArtUrl = normalizeArtworkUrl(track.artworkUrl)
     Box(modifier = Modifier.fillMaxSize().background(Color(0xFF0A0608))) {
         // Dynamic blurred full-bleed album artwork background
-        if (track.artworkUrl.isNotBlank()) {
+        if (bgArtUrl.isNotBlank()) {
             AsyncImage(
-                model = track.artworkUrl,
+                model = bgArtUrl,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
@@ -304,19 +310,42 @@ fun NowPlayingScreen(
                     style = MaterialTheme.typography.labelMedium,
                     color = Color.White.copy(alpha = 0.72f)
                 )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Headphones, contentDescription = null, tint = Color.White.copy(alpha = 0.72f), modifier = Modifier.size(14.dp))
-                    Spacer(Modifier.width(5.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(Icons.Rounded.Headphones, contentDescription = null, tint = if (track.isFullLength) AhxanCyan else Color.White.copy(alpha = 0.72f), modifier = Modifier.size(14.dp))
                     Text(
                         text = playerState.audioQualityLabel,
                         style = MaterialTheme.typography.labelMedium,
-                        color = Color.White.copy(alpha = 0.78f)
+                        color = if (track.isFullLength) AhxanCyan else Color.White.copy(alpha = 0.78f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Text(
                     text = if (track.isLive) "∞" else "-${formatMs((duration - playerState.positionMs).coerceAtLeast(0L))}",
                     style = MaterialTheme.typography.labelMedium,
                     color = Color.White.copy(alpha = 0.72f)
+                )
+            }
+            if (!track.isFullLength && !track.isLive && track.localFilePath.isBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "30s label preview • Tap to open full song",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF04101A),
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(AhxanCyan)
+                        .clickable {
+                            val searchUrl = "https://music.youtube.com/search?q=" +
+                                Uri.encode("${track.title} ${track.artist}")
+                            val target = track.externalUrl.takeIf { it.startsWith("https://") } ?: searchUrl
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target))) }
+                        }
+                        .padding(horizontal = 14.dp, vertical = 5.dp)
                 )
             }
 

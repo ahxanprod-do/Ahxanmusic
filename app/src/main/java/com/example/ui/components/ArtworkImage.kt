@@ -1,6 +1,5 @@
 package com.example.ui.components
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,13 +14,25 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.R
 import com.example.ui.theme.AhxanBlue
 import com.example.ui.theme.AhxanCyan
 import com.example.ui.theme.ObsidianCard
+
+fun normalizeArtworkUrl(raw: String): String {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return ""
+    return if (trimmed.startsWith("http://", ignoreCase = true)) {
+        "https://" + trimmed.removePrefix("http://").removePrefix("HTTP://")
+    } else {
+        trimmed
+    }
+}
 
 @Composable
 fun ArtworkImage(
@@ -32,12 +43,15 @@ fun ArtworkImage(
     localFallbackRes: Int? = null,
     contentScale: ContentScale = ContentScale.Crop
 ) {
+    val context = LocalContext.current
+    val safeUrl = normalizeArtworkUrl(url)
+
     Box(
         modifier = modifier
             .clip(shape)
             .background(
                 Brush.linearGradient(
-                    listOf(ObsidianCard, AhxanBlue.copy(alpha = 0.25f), ObsidianCard)
+                    listOf(ObsidianCard, AhxanBlue.copy(alpha = 0.28f), ObsidianCard)
                 )
             ),
         contentAlignment = Alignment.Center
@@ -59,9 +73,14 @@ fun ArtworkImage(
                     contentScale = contentScale
                 )
             }
-            url.isNotBlank() -> {
+            safeUrl.isNotBlank() -> {
+                val request = ImageRequest.Builder(context)
+                    .data(safeUrl)
+                    .crossfade(true)
+                    .allowHardware(true)
+                    .build()
                 AsyncImage(
-                    model = url,
+                    model = request,
                     contentDescription = contentDescription,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = contentScale

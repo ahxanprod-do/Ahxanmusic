@@ -18,11 +18,13 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.palette.graphics.Palette
-import coil.ImageLoader
+import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
+import com.example.data.model.MusicSource
 import com.example.data.model.Track
 import com.example.data.model.UserSettings
+import com.example.ui.components.normalizeArtworkUrl
 import com.example.ui.theme.AhxanDeepBlue
 import com.example.ui.theme.ObsidianBg
 import kotlinx.coroutines.CoroutineScope
@@ -330,11 +332,12 @@ class PlayerController(
 
     private fun qualityLabelFor(track: Track, settings: UserSettings): String {
         if (track.isLive) return "LIVE STREAM • HTTPS"
-        if (track.localFilePath.isNotBlank()) return "OFFLINE • AAC"
+        if (track.localFilePath.isNotBlank()) return "OFFLINE • LOCAL"
+        if (track.isFullLength || track.source == MusicSource.AUDIUS) return "FULL SONG • FREE STREAM"
         return when {
-            settings.audioQuality.contains("256") -> "256 kbps • 48 kHz (Preview)"
-            settings.audioQuality.contains("320") -> "320 kbps • 48 kHz (Preview)"
-            else -> "128 kbps • 44.1 kHz (Preview)"
+            settings.audioQuality.contains("256") -> "30s PREVIEW • 256 kbps"
+            settings.audioQuality.contains("320") -> "30s PREVIEW • 320 kbps"
+            else -> "30s PREVIEW • 128 kbps"
         }
     }
 
@@ -358,15 +361,16 @@ class PlayerController(
     }
 
     private fun extractArtworkPalette(artworkUrl: String) {
-        if (artworkUrl.isBlank()) {
+        val safeUrl = normalizeArtworkUrl(artworkUrl)
+        if (safeUrl.isBlank()) {
             _state.update { it.copy(dominantColor = AhxanDeepBlue, mutedColor = ObsidianBg) }
             return
         }
         scope.launch(Dispatchers.IO) {
             runCatching {
-                val loader = ImageLoader(appContext)
+                val loader = appContext.imageLoader
                 val req = ImageRequest.Builder(appContext)
-                    .data(artworkUrl)
+                    .data(safeUrl)
                     .allowHardware(false)
                     .size(160)
                     .build()

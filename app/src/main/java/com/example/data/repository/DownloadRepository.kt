@@ -37,7 +37,8 @@ class DownloadRepository(
             return@withContext Result.failure(IllegalArgumentException("This track does not provide a legally downloadable preview stream."))
         }
         try {
-            val safeName = track.id.toSafeFirestoreId() + ".m4a"
+            val ext = if (track.source == com.example.data.model.MusicSource.AUDIUS) ".mp3" else ".m4a"
+            val safeName = track.id.toSafeFirestoreId() + ext
             val target = File(downloadsDir, safeName)
             val request = Request.Builder().url(url).build()
             NetworkModule.okHttpClient.newCall(request).execute().use { response ->

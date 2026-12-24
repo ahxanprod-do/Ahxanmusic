@@ -9,6 +9,7 @@ import com.example.data.model.MusicSource
 import com.example.data.model.MusicVideoItem
 import com.example.data.model.SearchResults
 import com.example.data.model.Track
+import com.example.data.remote.AudiusTrackDto
 import com.example.data.remote.DeezerAlbumDto
 import com.example.data.remote.DeezerArtistDto
 import com.example.data.remote.DeezerTrackDto
@@ -21,6 +22,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 
 data class HomeFeedData(
+    val fullSongs: List<Track> = emptyList(),
     val musicVideos: List<MusicVideoItem> = emptyList(),
     val editorialPlaylists: List<EditorialCard> = emptyList(),
     val liveStations: List<Track> = emptyList(),
@@ -31,6 +33,7 @@ data class HomeFeedData(
 )
 
 class MusicCatalogRepository {
+    private val audius = NetworkModule.audiusApi
     private val iTunes = NetworkModule.iTunesApi
     private val deezer = NetworkModule.deezerApi
     private val radio = NetworkModule.radioApi
@@ -55,6 +58,7 @@ class MusicCatalogRepository {
                     else -> "Bollywood Hindi Punjabi hits"
                 }
 
+                val fullSongsDef = async { fetchAudiusFullSongs(mood) }
                 val videosDef = async { fetchMusicVideos(moodQuery, country) }
                 val trendingDef = async { fetchTrendingTracks(moodQuery, country) }
                 val releasesDef = async { fetchNewReleases(mood, country) }
@@ -95,17 +99,21 @@ class MusicCatalogRepository {
                     )
                 )
 
+                val fullSongs = fullSongsDef.await()
                 val trending = trendingDef.await()
+                val mergedTrending = (fullSongs.take(4) + trending)
+                    .distinctBy { "${it.title.lowercase()}|${it.artist.substringBefore(',').lowercase()}" }
                 val enrichedEditorial = editorial.mapIndexed { idx, card ->
                     if (card.localDrawableRes != null) card
-                    else card.copy(artworkUrl = trending.getOrNull(idx + 2)?.artworkUrl.orEmpty())
+                    else card.copy(artworkUrl = mergedTrending.getOrNull(idx + 2)?.artworkUrl.orEmpty())
                 }
 
                 HomeFeedData(
+                    fullSongs = fullSongs,
                     musicVideos = videosDef.await(),
                     editorialPlaylists = enrichedEditorial,
                     liveStations = stationsDef.await(),
-                    trendingSongs = trending,
+                    trendingSongs = mergedTrending,
                     newReleases = releasesDef.await(),
                     popularAlbums = albumsDef.await(),
                     topArtists = artistsDef.await()
@@ -117,12 +125,16 @@ class MusicCatalogRepository {
         withContext(Dispatchers.IO) {
             if (query.isBlank()) return@withContext SearchResults()
             coroutineScope {
+                val audiusSongsDef = async {
+                    runCatching { audius.searchTracks(query = query, limit = 20).data.mapNotNull { it.toTrack() } }
+                        .getOrDefault(emptyList())
+                }
                 val iTunesSongsDef = async {
-                    runCatching { iTunes.search(term = query, entity = "song", country = country, limit = 25).results.mapNotNull { it.toTrack() } }
+                    runCatching { iTunes.search(term = query, entity = "song", country = country, limit = 20).results.mapNotNull { it.toTrack() } }
                         .getOrDefault(emptyList())
                 }
                 val deezerTracksDef = async {
-                    runCatching { deezer.searchTracks(query = query, limit = 20).data.mapNotNull { it.toTrack() } }
+                    runCatching { deezer.searchTracks(query = query, limit = 15).data.mapNotNull { it.toTrack() } }
                         .getOrDefault(emptyList())
                 }
                 val albumsDef = async {
@@ -142,7 +154,8 @@ class MusicCatalogRepository {
                         .getOrDefault(emptyList())
                 }
 
-                val mergedTracks = (iTunesSongsDef.await() + deezerTracksDef.await())
+                // Prioritize full-length free Audius tracks first, then commercial previews
+                val mergedTracks = (audiusSongsDef.await() + iTunesSongsDef.await() + deezerTracksDef.await())
                     .distinctBy { "${it.title.lowercase()}|${it.artist.substringBefore(',').lowercase()}" }
 
                 SearchResults(
@@ -157,14 +170,22 @@ class MusicCatalogRepository {
 
     suspend fun fetchTracksByQuery(query: String, country: String = "IN", limit: Int = 25): List<Track> =
         withContext(Dispatchers.IO) {
-            val fromITunes = runCatching {
-                iTunes.search(term = query, entity = "song", country = country, limit = limit).results.mapNotNull { it.toTrack() }
-            }.getOrDefault(emptyList())
-            val fromDeezer = runCatching {
-                deezer.searchTracks(query = query, limit = limit).data.mapNotNull { it.toTrack() }
-            }.getOrDefault(emptyList())
-            (fromITunes + fromDeezer)
-                .distinctBy { "${it.title.lowercase()}|${it.artist.substringBefore(',').lowercase()}" }
+            coroutineScope {
+                val fromAudiusDef = async {
+                    runCatching { audius.searchTracks(query = query, limit = 12).data.mapNotNull { it.toTrack() } }
+                        .getOrDefault(emptyList())
+                }
+                val fromITunesDef = async {
+                    runCatching { iTunes.search(term = query, entity = "song", country = country, limit = limit).results.mapNotNull { it.toTrack() } }
+                        .getOrDefault(emptyList())
+                }
+                val fromDeezerDef = async {
+                    runCatching { deezer.searchTracks(query = query, limit = limit).data.mapNotNull { it.toTrack() } }
+                        .getOrDefault(emptyList())
+                }
+                (fromAudiusDef.await() + fromITunesDef.await() + fromDeezerDef.await())
+                    .distinctBy { "${it.title.lowercase()}|${it.artist.substringBefore(',').lowercase()}" }
+            }
         }
 
     suspend fun fetchAlbumDetail(album: AlbumItem): AlbumItem = withContext(Dispatchers.IO) {
@@ -279,6 +300,32 @@ class MusicCatalogRepository {
         }.getOrDefault(emptyList())
     }
 
+    private suspend fun fetchAudiusFullSongs(mood: String): List<Track> {
+        val moodSearch = when (mood) {
+            "Romantic" -> "bollywood romantic lofi"
+            "Sufi" -> "sufi qawwali hindi"
+            "Punjabi" -> "punjabi remix hip hop"
+            "Chill" -> "hindi lofi chill"
+            "Workout" -> "workout phonk bass"
+            "Party" -> "dance club party mix"
+            "Focus" -> "ambient piano study"
+            else -> null
+        }
+        val primary = runCatching {
+            if (moodSearch == null) {
+                audius.getTrendingTracks(time = "week", limit = 20).data.mapNotNull { it.toTrack() }
+            } else {
+                audius.searchTracks(query = moodSearch, limit = 20).data.mapNotNull { it.toTrack() }
+            }
+        }.getOrDefault(emptyList())
+
+        if (primary.size >= 6) return primary
+        val trendingFallback = runCatching {
+            audius.getTrendingTracks(time = "month", limit = 20).data.mapNotNull { it.toTrack() }
+        }.getOrDefault(emptyList())
+        return (primary + trendingFallback).distinctBy { it.id }
+    }
+
     private suspend fun fetchTrendingTracks(query: String, country: String): List<Track> = coroutineScope {
         val itDef = async {
             runCatching { iTunes.search(term = query, entity = "song", country = country, limit = 20).results.mapNotNull { it.toTrack() } }
@@ -339,13 +386,53 @@ class MusicCatalogRepository {
         }.getOrDefault(emptyList())
     }
 
+    private fun firstNonBlank(vararg urls: String?): String =
+        urls.firstOrNull { !it.isNullOrBlank() }?.trim().orEmpty()
+
+    private fun sanitizeArtworkUrl(url: String?): String {
+        val raw = url?.trim().orEmpty()
+        if (raw.isEmpty()) return ""
+        val upgraded = raw
+            .replace("100x100bb", "600x600bb")
+            .replace("60x60bb", "600x600bb")
+        return if (upgraded.startsWith("http://", ignoreCase = true)) {
+            "https://" + upgraded.removePrefix("http://").removePrefix("HTTP://")
+        } else {
+            upgraded
+        }
+    }
+
     private fun upgradeArtwork(url: String?): String? =
-        url?.replace("100x100bb", "600x600bb")?.replace("60x60bb", "600x600bb")
+        sanitizeArtworkUrl(url).takeIf { it.isNotBlank() }
+
+    private fun AudiusTrackDto.toTrack(): Track? {
+        if (id.isBlank() || title.isBlank() || isStreamable == false) return null
+        val art = sanitizeArtworkUrl(firstNonBlank(artwork?.large, artwork?.medium, artwork?.small))
+        val streamUrl = "https://api.audius.co/v1/tracks/$id/stream?app_name=AhxanMusic"
+        val extUrl = permalink?.takeIf { it.isNotBlank() }?.let {
+            if (it.startsWith("https://")) it else "https://audius.co$it"
+        }.orEmpty()
+        return Track(
+            id = "aud_$id",
+            title = title.trim(),
+            artist = firstNonBlank(user?.name, user?.handle).ifBlank { "Independent Artist" },
+            album = genre.orEmpty().ifBlank { "Single" },
+            artworkUrl = art,
+            previewUrl = streamUrl,
+            durationSec = duration.coerceAtLeast(30),
+            source = MusicSource.AUDIUS,
+            releaseYear = releaseDate?.take(4).orEmpty(),
+            genre = genre.orEmpty(),
+            isLive = false,
+            isFullLength = true,
+            externalUrl = extUrl
+        )
+    }
 
     private fun ITunesItem.toTrack(): Track? {
         val tid = trackId ?: return null
         val name = trackName ?: return null
-        val preview = previewUrl ?: return null
+        val preview = previewUrl?.trim().orEmpty()
         if (!preview.startsWith("https://")) return null
         return Track(
             id = "it_$tid",
@@ -353,13 +440,14 @@ class MusicCatalogRepository {
             artist = artistName.orEmpty().ifBlank { "Unknown Artist" },
             album = collectionName.orEmpty(),
             albumId = collectionId?.let { "it_alb_$it" }.orEmpty(),
-            artworkUrl = upgradeArtwork(artworkUrl100) ?: artworkUrl100.orEmpty(),
+            artworkUrl = sanitizeArtworkUrl(firstNonBlank(artworkUrl100, artworkUrl60)),
             previewUrl = preview,
             durationSec = ((trackTimeMillis ?: 30_000L) / 1000L).toInt().coerceAtLeast(1),
             source = MusicSource.ITUNES,
             releaseYear = releaseDate?.take(4).orEmpty(),
             trackNumber = trackNumber ?: 0,
             genre = primaryGenreName.orEmpty(),
+            isFullLength = false,
             externalUrl = trackViewUrl.orEmpty()
         )
     }
@@ -371,7 +459,7 @@ class MusicCatalogRepository {
             id = "it_alb_$cid",
             title = name,
             artist = artistName.orEmpty().ifBlank { "Unknown Artist" },
-            artworkUrl = upgradeArtwork(artworkUrl100) ?: artworkUrl100.orEmpty(),
+            artworkUrl = sanitizeArtworkUrl(firstNonBlank(artworkUrl100, artworkUrl60)),
             releaseYear = releaseDate?.take(4).orEmpty(),
             trackCount = trackCount ?: 0,
             genre = primaryGenreName.orEmpty(),
@@ -384,9 +472,11 @@ class MusicCatalogRepository {
         fallbackArt: String = "",
         fallbackNum: Int = 0
     ): Track? {
-        val prev = preview ?: return null
+        val prev = preview?.trim().orEmpty()
         if (prev.isBlank() || !prev.startsWith("https://")) return null
-        val art = album?.cover_xl ?: album?.cover_big ?: album?.cover_medium ?: fallbackArt
+        val art = sanitizeArtworkUrl(
+            firstNonBlank(album?.cover_xl, album?.cover_big, album?.cover_medium, fallbackArt)
+        )
         return Track(
             id = "dz_$id",
             title = title,
@@ -398,6 +488,7 @@ class MusicCatalogRepository {
             durationSec = duration.coerceAtLeast(30),
             source = MusicSource.DEEZER,
             trackNumber = fallbackNum,
+            isFullLength = false,
             externalUrl = link.orEmpty()
         )
     }
@@ -406,7 +497,7 @@ class MusicCatalogRepository {
         id = "dz_alb_$id",
         title = title,
         artist = artist?.name.orEmpty().ifBlank { "Unknown Artist" },
-        artworkUrl = cover_xl ?: cover_big ?: cover_medium.orEmpty(),
+        artworkUrl = sanitizeArtworkUrl(firstNonBlank(cover_xl, cover_big, cover_medium)),
         releaseYear = release_date?.take(4).orEmpty(),
         trackCount = nb_tracks ?: 0,
         source = MusicSource.DEEZER
@@ -415,12 +506,12 @@ class MusicCatalogRepository {
     private fun DeezerArtistDto.toArtistItem(): ArtistItem = ArtistItem(
         id = "dz_art_$id",
         name = name,
-        artworkUrl = picture_xl ?: picture_big ?: picture_medium.orEmpty(),
+        artworkUrl = sanitizeArtworkUrl(firstNonBlank(picture_xl, picture_big, picture_medium)),
         source = MusicSource.DEEZER
     )
 
     private fun RadioStationDto.toTrack(): Track? {
-        val stream = (url_resolved ?: url).orEmpty()
+        val stream = (url_resolved ?: url).orEmpty().trim()
         if (!stream.startsWith("https://")) return null
         if (name.isBlank()) return null
         return Track(
@@ -428,12 +519,13 @@ class MusicCatalogRepository {
             title = name.trim(),
             artist = "${country?.ifBlank { "Global" } ?: "Global"} • ${bitrate ?: 128} kbps ${codec.orEmpty()}".trim(),
             album = "Live Radio",
-            artworkUrl = favicon.orEmpty().takeIf { it.startsWith("https://") }.orEmpty(),
+            artworkUrl = sanitizeArtworkUrl(favicon),
             previewUrl = stream,
             durationSec = 0,
             source = MusicSource.RADIO,
             genre = tags.orEmpty(),
-            isLive = true
+            isLive = true,
+            isFullLength = false
         )
     }
 }

@@ -64,7 +64,8 @@ data class SavedTrack(
         previewUrl = previewUrl,
         durationSec = durationSec.toInt(),
         source = MusicSource.fromKey(source),
-        isLive = source == MusicSource.RADIO.key
+        isLive = source == MusicSource.RADIO.key,
+        isFullLength = source == MusicSource.AUDIUS.key
     )
 }
 
@@ -94,7 +95,8 @@ data class HistoryEntry(
         previewUrl = previewUrl,
         durationSec = durationSec.toInt(),
         source = MusicSource.fromKey(source),
-        isLive = source == MusicSource.RADIO.key
+        isLive = source == MusicSource.RADIO.key,
+        isFullLength = source == MusicSource.AUDIUS.key
     )
 }
 

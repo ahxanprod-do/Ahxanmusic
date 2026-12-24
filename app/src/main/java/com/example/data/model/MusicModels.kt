@@ -3,6 +3,7 @@ package com.example.data.model
 import androidx.compose.runtime.Immutable
 
 enum class MusicSource(val key: String, val label: String) {
+    AUDIUS("audius", "Full Free"),
     ITUNES("itunes", "iTunes"),
     DEEZER("deezer", "Deezer"),
     RADIO("radio", "Live Radio"),
@@ -29,6 +30,7 @@ data class Track(
     val trackNumber: Int = 0,
     val genre: String = "",
     val isLive: Boolean = false,
+    val isFullLength: Boolean = false,
     val externalUrl: String = "",
     val localFilePath: String = ""
 )

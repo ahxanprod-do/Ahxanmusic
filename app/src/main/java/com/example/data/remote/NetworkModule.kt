@@ -21,14 +21,15 @@ object NetworkModule {
         val uaInterceptor = Interceptor { chain ->
             val request = chain.request().newBuilder()
                 .header("User-Agent", USER_AGENT)
-                .header("Accept", "application/json")
                 .build()
             chain.proceed(request)
         }
         OkHttpClient.Builder()
             .addInterceptor(uaInterceptor)
+            .followRedirects(true)
+            .followSslRedirects(true)
             .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
             .writeTimeout(25, TimeUnit.SECONDS)
             .build()
     }
@@ -39,6 +40,7 @@ object NetworkModule {
         .addConverterFactory(MoshiConverterFactory.create(moshi))
         .build()
 
+    val audiusApi: AudiusApiService by lazy { retrofit("https://api.audius.co/").create(AudiusApiService::class.java) }
     val iTunesApi: ITunesApiService by lazy { retrofit("https://itunes.apple.com/").create(ITunesApiService::class.java) }
     val deezerApi: DeezerApiService by lazy { retrofit("https://api.deezer.com/").create(DeezerApiService::class.java) }
     val radioApi: RadioBrowserApiService by lazy { retrofit("https://de1.api.radio-browser.info/").create(RadioBrowserApiService::class.java) }
