@@ -125,6 +125,7 @@ jobs:
             --no-configuration-cache \
             --console=plain \
             --stacktrace \
+            -Pandroid.injected.testOnly=false \
             -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
             -Dorg.gradle.workers.max=2 \
             2>&1 | tee build.log || {
@@ -144,27 +145,41 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      - name: Copy APK to friendly filename
+      - name: Sign APK with v1+v2+v3 & verify compatibility
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk AhxanMusic-debug.apk
-          ls -lh AhxanMusic-debug.apk
+          BT_DIR=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
+          echo "Using build-tools: $BT_DIR"
+          "$BT_DIR/zipalign" -P 16 -f 4 app/build/outputs/apk/debug/app-debug.apk AhxanMusic-aligned.apk
+          "$BT_DIR/apksigner" sign \
+            --ks debug.keystore \
+            --ks-pass pass:android \
+            --ks-key-alias androiddebugkey \
+            --key-pass pass:android \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --out AhxanMusic-v1.1.apk \
+            AhxanMusic-aligned.apk
+          "$BT_DIR/zipalign" -c -P 16 4 AhxanMusic-v1.1.apk
+          "$BT_DIR/apksigner" verify --verbose --print-certs AhxanMusic-v1.1.apk
+          ls -lh AhxanMusic-v1.1.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AhxanMusic-debug-apk
-          path: AhxanMusic-debug.apk
+          name: AhxanMusic-v1.1-apk
+          path: AhxanMusic-v1.1.apk
           retention-days: 30
 
       - name: Publish APK to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: Ahxan Music Debug APK (Latest)
+          name: Ahxan Music v1.1 APK (Latest)
           body: |
-            Installable **Ahxan Music** Debug APK built automatically from commit `${{ github.sha }}`.
-            Download `AhxanMusic-debug.apk` directly on your Android phone and tap to install.
-          files: AhxanMusic-debug.apk
+            Installable **Ahxan Music v1.1** APK (v1 + v2 + v3 signed, 16KB aligned, embeddable YouTube player, 100% free full songs on Home) built automatically from commit `${{ github.sha }}`.
+            Download `AhxanMusic-v1.1.apk` directly on your Android phone and tap to install.
+          files: AhxanMusic-v1.1.apk
           draft: false
           prerelease: false
           make_latest: 'true'
