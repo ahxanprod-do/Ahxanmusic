@@ -53,14 +53,19 @@ class MusicCatalogRepository {
     suspend fun resolveYouTubeVideoIds(title: String, artist: String): List<String> = withContext(Dispatchers.IO) {
         val key = youtubeKey
         if (key.isBlank()) return@withContext emptyList()
-        val cacheKey = "${title.trim().lowercase()}|${artist.trim().lowercase()}"
+        val rawQuery = "$title $artist".trim()
+        val cacheKey = rawQuery.lowercase()
         videoIdCache[cacheKey]?.let { return@withContext it }
         val resolved = runCatching {
-            youtube.searchMusicVideos(
-                maxResults = 4,
-                query = "$title $artist official audio",
+            val items = youtube.searchMusicVideos(
+                maxResults = 8,
+                query = "$rawQuery official audio",
                 apiKey = key
-            ).items.mapNotNull { it.id?.videoId?.trim()?.takeIf { id -> id.isNotBlank() } }.distinct()
+            ).items
+            rankYouTubeItems(items, rawQuery, key)
+                .mapNotNull { it.id?.videoId?.trim()?.takeIf { id -> id.isNotBlank() } }
+                .distinct()
+                .take(4)
         }.getOrDefault(emptyList())
         if (resolved.isNotEmpty()) {
             videoIdCache[cacheKey] = resolved
@@ -70,7 +75,94 @@ class MusicCatalogRepository {
 
     companion object {
         private val videoIdCache = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
+
+        private val UNOFFICIAL_TERMS = listOf(
+            "cover", "karaoke", "ringtone", "8d", "slowed", "reverb", "mashup",
+            "status", "shorts", "sped up", "nightcore", "lofi flip", "instrumental cover"
+        )
+
+        private val OFFICIAL_CHANNELS = listOf(
+            "t-series", "sony music", "zee music", "yrf", "saregama", "tips official",
+            "vevo", "speed records", "white hill", "desi melodies", "universal music",
+            "warner music", "atlantic records", "republic records", "columbia records",
+            "topic"
+        )
+
+        private fun formatViewCount(views: Long): String = when {
+            views >= 1_000_000_000L -> String.format("%.1fB views", views / 1_000_000_000.0)
+            views >= 1_000_000L -> String.format("%.1fM views", views / 1_000_000.0)
+            views >= 1_000L -> String.format("%.1fK views", views / 1_000.0)
+            views > 0L -> "$views views"
+            else -> ""
+        }
+
+        private fun officialTitleScore(title: String, artistOrChannel: String, query: String): Int {
+            val q = query.trim().lowercase()
+            val t = title.lowercase()
+            val a = artistOrChannel.lowercase()
+            var score = 0
+            if (q.isNotBlank()) {
+                if (t == q) score += 80
+                else if (t.startsWith(q)) score += 50
+                else if (t.contains(q)) score += 30
+                val tokens = q.split(" ").filter { it.length >= 2 }
+                val matched = tokens.count { t.contains(it) || a.contains(it) }
+                score += matched * 12
+            }
+            if (t.contains("official") || t.contains("original")) score += 35
+            if (OFFICIAL_CHANNELS.any { a.contains(it) }) score += 45
+            // Penalize covers/edits unless the user explicitly searched for them
+            val penaltyCount = UNOFFICIAL_TERMS.count { term -> t.contains(term) && !q.contains(term) }
+            score -= penaltyCount * 40
+            return score
+        }
     }
+
+    private suspend fun fetchYouTubeViewCounts(videoIds: List<String>, apiKey: String): Map<String, Long> {
+        if (videoIds.isEmpty() || apiKey.isBlank()) return emptyMap()
+        return runCatching {
+            youtube.getVideoStatistics(
+                ids = videoIds.take(25).joinToString(","),
+                apiKey = apiKey
+            ).items.mapNotNull { item ->
+                val id = item.id ?: return@mapNotNull null
+                val views = item.statistics?.viewCount?.toLongOrNull() ?: return@mapNotNull null
+                id to views
+            }.toMap()
+        }.getOrDefault(emptyMap())
+    }
+
+    private suspend fun rankYouTubeItems(
+        items: List<com.example.data.remote.YouTubeSearchItem>,
+        query: String,
+        apiKey: String,
+        preFetchedViews: Map<String, Long>? = null
+    ): List<com.example.data.remote.YouTubeSearchItem> {
+        if (items.isEmpty()) return emptyList()
+        val ids = items.mapNotNull { it.id?.videoId }
+        val viewsMap = preFetchedViews ?: fetchYouTubeViewCounts(ids, apiKey)
+        return items.sortedWith(
+            compareByDescending<com.example.data.remote.YouTubeSearchItem> { item ->
+                val title = item.snippet?.title.orEmpty()
+                val channel = item.snippet?.channelTitle.orEmpty()
+                val baseScore = officialTitleScore(title, channel, query)
+                val views = viewsMap[item.id?.videoId].orZero()
+                val viewBoost = when {
+                    views >= 100_000_000L -> 70
+                    views >= 10_000_000L -> 55
+                    views >= 1_000_000L -> 40
+                    views >= 100_000L -> 25
+                    views >= 10_000L -> 10
+                    else -> 0
+                }
+                baseScore + viewBoost
+            }.thenByDescending { item ->
+                viewsMap[item.id?.videoId].orZero()
+            }
+        )
+    }
+
+    private fun Long?.orZero(): Long = this ?: 0L
 
     suspend fun loadHomeFeed(country: String = "IN", mood: String = "All"): HomeFeedData =
         withContext(Dispatchers.IO) {
@@ -157,16 +249,37 @@ class MusicCatalogRepository {
             if (query.isBlank()) return@withContext SearchResults()
             coroutineScope {
                 val audiusSongsDef = async {
-                    runCatching { audius.searchTracks(query = query, limit = 20).data.mapNotNull { it.toTrack() } }
-                        .getOrDefault(emptyList())
+                    runCatching {
+                        audius.searchTracks(query = query, limit = 25).data
+                            .sortedWith(
+                                compareByDescending<AudiusTrackDto> { dto ->
+                                    officialTitleScore(dto.title, dto.user?.name.orEmpty(), query) +
+                                        if (dto.user?.isVerified == true) 30 else 0
+                                }.thenByDescending { it.playCount.orZero() }
+                                    .thenByDescending { it.favoriteCount.orZero() }
+                            )
+                            .mapNotNull { it.toTrack() }
+                    }.getOrDefault(emptyList())
                 }
                 val iTunesSongsDef = async {
-                    runCatching { iTunes.search(term = query, entity = "song", country = country, limit = 20).results.mapNotNull { it.toTrack() } }
-                        .getOrDefault(emptyList())
+                    runCatching {
+                        iTunes.search(term = query, entity = "song", country = country, limit = 25).results
+                            .sortedByDescending { dto ->
+                                officialTitleScore(dto.trackName.orEmpty(), dto.artistName.orEmpty(), query)
+                            }
+                            .mapNotNull { it.toTrack() }
+                    }.getOrDefault(emptyList())
                 }
                 val deezerTracksDef = async {
-                    runCatching { deezer.searchTracks(query = query, limit = 15).data.mapNotNull { it.toTrack() } }
-                        .getOrDefault(emptyList())
+                    runCatching {
+                        deezer.searchTracks(query = query, limit = 20).data
+                            .sortedWith(
+                                compareByDescending<DeezerTrackDto> { dto ->
+                                    officialTitleScore(dto.title, dto.artist?.name.orEmpty(), query)
+                                }.thenByDescending { it.rank }
+                            )
+                            .mapNotNull { it.toTrack() }
+                    }.getOrDefault(emptyList())
                 }
                 val albumsDef = async {
                     val dz = runCatching { deezer.searchAlbums(query = query, limit = 12).data.map { it.toAlbumItem() } }
@@ -185,8 +298,8 @@ class MusicCatalogRepository {
                         .getOrDefault(emptyList())
                 }
 
-                // Prioritize full-length free Audius tracks first, then commercial previews
-                val mergedTracks = (audiusSongsDef.await() + iTunesSongsDef.await() + deezerTracksDef.await())
+                // Official & highest-streamed FULL tracks first, then official top-ranked commercial tracks
+                val mergedTracks = (audiusSongsDef.await() + deezerTracksDef.await() + iTunesSongsDef.await())
                     .distinctBy { "${it.title.lowercase()}|${it.artist.substringBefore(',').lowercase()}" }
 
                 SearchResults(
@@ -299,22 +412,30 @@ class MusicCatalogRepository {
 
     private suspend fun fetchMusicVideos(query: String, country: String): List<MusicVideoItem> {
         if (youtubeKey.isNotBlank()) {
-            val yt = runCatching {
-                youtube.searchMusicVideos(query = "$query official music video", apiKey = youtubeKey)
-            }.getOrNull()?.items.orEmpty().mapNotNull { item ->
-                val vid = item.id?.videoId ?: return@mapNotNull null
-                val snippet = item.snippet ?: return@mapNotNull null
-                MusicVideoItem(
-                    id = "yt_$vid",
-                    title = snippet.title.orEmpty(),
-                    artist = snippet.channelTitle.orEmpty(),
-                    thumbnailUrl = snippet.thumbnails?.high?.url ?: snippet.thumbnails?.medium?.url.orEmpty(),
-                    subtitle = "${snippet.channelTitle.orEmpty()} • YouTube",
-                    externalUrl = "https://www.youtube.com/watch?v=$vid",
-                    source = MusicSource.YOUTUBE
-                )
+            val rawItems = runCatching {
+                youtube.searchMusicVideos(query = "$query official music video", maxResults = 15, apiKey = youtubeKey)
+            }.getOrNull()?.items.orEmpty()
+            if (rawItems.isNotEmpty()) {
+                val ids = rawItems.mapNotNull { it.id?.videoId }
+                val viewsMap = fetchYouTubeViewCounts(ids, youtubeKey)
+                val ranked = rankYouTubeItems(rawItems, query, youtubeKey, viewsMap)
+                val yt = ranked.mapNotNull { item ->
+                    val vid = item.id?.videoId ?: return@mapNotNull null
+                    val snippet = item.snippet ?: return@mapNotNull null
+                    val viewLabel = formatViewCount(viewsMap[vid].orZero())
+                    val ch = snippet.channelTitle.orEmpty()
+                    MusicVideoItem(
+                        id = "yt_$vid",
+                        title = snippet.title.orEmpty(),
+                        artist = ch,
+                        thumbnailUrl = snippet.thumbnails?.high?.url ?: snippet.thumbnails?.medium?.url.orEmpty(),
+                        subtitle = if (viewLabel.isNotBlank()) "$ch • $viewLabel" else "$ch • YouTube",
+                        externalUrl = "https://www.youtube.com/watch?v=$vid",
+                        source = MusicSource.YOUTUBE
+                    )
+                }
+                if (yt.isNotEmpty()) return yt
             }
-            if (yt.isNotEmpty()) return yt
         }
 
         // Legal zero-auth fallback: iTunes Music Videos API

@@ -72,6 +72,7 @@ data class DeezerTrackDto(
     val id: Long = 0,
     val title: String = "",
     val duration: Int = 30,
+    val rank: Long = 0L,
     val preview: String? = null,
     val link: String? = null,
     val artist: DeezerArtistDto? = null,
@@ -232,6 +233,20 @@ data class YouTubeThumbnail(
     val url: String? = null
 )
 
+data class YouTubeVideoStatsResponse(
+    val items: List<YouTubeVideoStatsItem> = emptyList()
+)
+
+data class YouTubeVideoStatsItem(
+    val id: String? = null,
+    val statistics: YouTubeVideoStatistics? = null
+)
+
+data class YouTubeVideoStatistics(
+    val viewCount: String? = null,
+    val likeCount: String? = null
+)
+
 interface YouTubeDataApiService {
     @GET("search")
     suspend fun searchMusicVideos(
@@ -244,6 +259,13 @@ interface YouTubeDataApiService {
         @Query("q") query: String,
         @Query("key") apiKey: String
     ): YouTubeSearchResponse
+
+    @GET("videos")
+    suspend fun getVideoStatistics(
+        @Query("part") part: String = "statistics",
+        @Query("id") ids: String,
+        @Query("key") apiKey: String
+    ): YouTubeVideoStatsResponse
 }
 
 // ===== Audius Public Discovery API (Zero-auth, legal FULL-LENGTH free music streaming) =====
@@ -268,6 +290,8 @@ data class AudiusTrackDto(
     val genre: String? = null,
     val mood: String? = null,
     val permalink: String? = null,
+    @com.squareup.moshi.Json(name = "play_count") val playCount: Long? = 0L,
+    @com.squareup.moshi.Json(name = "favorite_count") val favoriteCount: Long? = 0L,
     @com.squareup.moshi.Json(name = "is_streamable") val isStreamable: Boolean? = true,
     @com.squareup.moshi.Json(name = "is_stream_gated") val isStreamGated: Boolean? = false,
     val access: AudiusAccessDto? = null,
@@ -280,7 +304,8 @@ data class AudiusTrackDto(
 data class AudiusUserDto(
     val id: String = "",
     val name: String = "",
-    val handle: String = ""
+    val handle: String = "",
+    @com.squareup.moshi.Json(name = "is_verified") val isVerified: Boolean? = false
 )
 
 data class AudiusArtworkDto(
